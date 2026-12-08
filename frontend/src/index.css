@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/* Accent: ink blue, a calm navy family that sits with the dark sidebar.
+   Emerald = positive signal, amber = demo/warning, rose = error. */
+@theme {
+  --color-accent-50: #eef3fa;
+  --color-accent-100: #d9e4f3;
+  --color-accent-200: #b3c8e6;
+  --color-accent-300: #85a5d3;
+  --color-accent-400: #5a82bd;
+  --color-accent-500: #3d65a3;
+  --color-accent-600: #2f5089;
+  --color-accent-700: #273f6c;
+  --color-accent-800: #1f3254;
+  --color-accent-900: #18263f;
+  --color-accent-950: #0f182a;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  background: #f5f7fb;
+  color: #0f172a;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--color-accent-100);
+  color: var(--color-accent-950);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

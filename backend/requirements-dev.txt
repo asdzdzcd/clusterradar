@@ -1,0 +1,4 @@
+-r requirements.txt
+uvicorn[standard]>=0.34
+pytest>=8.3
+ruff>=0.11

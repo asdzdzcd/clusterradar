@@ -1,0 +1,277 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  ClusterRadar backend - FastAPI on Lambda behind an HTTP API, scheduled EDGAR
+  ingestion, RDS PostgreSQL, Cognito sign-in and SNS alerts.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC for the database and the Lambda functions
+  PrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: >
+      Two or more private subnets in different AZs. They need a route to a NAT
+      gateway: the functions call SEC EDGAR, Secrets Manager and SNS.
+  SecUserAgent:
+    Type: String
+    Description: 'SEC requires "AppName/1.0 (contact@example.com)" with a real contact email'
+    AllowedPattern: ".+@.+"
+  FrontendOrigin:
+    Type: String
+    Description: Origin of the hosted dashboard, e.g. https://main.d1234.amplifyapp.com
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional address to subscribe to cluster alerts (SNS sends a confirmation email)
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Globals:
+  Function:
+    Architectures: [x86_64]
+    MemorySize: 512
+    VpcConfig:
+      SecurityGroupIds: [!Ref LambdaSecurityGroup]
+      SubnetIds: !Ref PrivateSubnetIds
+    Environment:
+      Variables:
+        ENVIRONMENT: production
+        AUTH_MODE: cognito
+        DB_SECRET_ARN: !GetAtt Database.MasterUserSecret.SecretArn
+        DB_HOST: !GetAtt Database.Endpoint.Address
+        DB_PORT: !GetAtt Database.Endpoint.Port
+        DB_NAME: clusterradar
+        SEC_USER_AGENT: !Ref SecUserAgent
+        COGNITO_REGION: !Ref AWS::Region
+        COGNITO_USER_POOL_ID: !Ref UserPool
+        COGNITO_CLIENT_ID: !Ref UserPoolClient
+        SNS_TOPIC_ARN: !Ref AlertTopic
+        CORS_ORIGINS: !Ref FrontendOrigin
+        DEMO_AUTOSEED: "false"
+
+Resources:
+  # ------------------------------------------------------------------ network
+  LambdaSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ClusterRadar Lambda functions (outbound only)
+      VpcId: !Ref VpcId
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ClusterRadar PostgreSQL - reachable only from the Lambda functions
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref LambdaSecurityGroup
+
+  # ------------------------------------------------------------------ database
+  DatabaseSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: ClusterRadar private subnets
+      SubnetIds: !Ref PrivateSubnetIds
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: "17.11"
+      DBInstanceClass: !Ref DbInstanceClass
+      DBName: clusterradar
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      MasterUsername: clusterradar
+      ManageMasterUserPassword: true # password generated and rotated in Secrets Manager
+      DBSubnetGroupName: !Ref DatabaseSubnetGroup
+      VPCSecurityGroups: [!Ref DatabaseSecurityGroup]
+      PubliclyAccessible: false
+      BackupRetentionPeriod: 7
+      DeletionProtection: true
+      AutoMinorVersionUpgrade: true
+
+  # ------------------------------------------------------------------ auth
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: clusterradar-analysts
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: clusterradar-dashboard
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false # browser app: no client secret
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      IdTokenValidity: 60
+      AccessTokenValidity: 60
+      RefreshTokenValidity: 7
+      TokenValidityUnits:
+        IdToken: minutes
+        AccessToken: minutes
+        RefreshToken: days
+
+  # ------------------------------------------------------------------ alerts
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: clusterradar-alerts
+      DisplayName: ClusterRadar insider buying alerts
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+      TopicArn: !Ref AlertTopic
+
+  # ------------------------------------------------------------------ functions
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref FrontendOrigin]
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE]
+        AllowHeaders: [Authorization, Content-Type]
+        MaxAge: 600
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      FunctionName: clusterradar-api
+      Description: FastAPI REST API (every route except /api/health requires a Cognito ID token)
+      Timeout: 29
+      ImageConfig:
+        Command: ["app.handlers.api_handler"]
+      Environment:
+        Variables:
+          INGEST_FUNCTION_NAME: !Ref IngestFunction
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /{proxy+}
+            Method: ANY
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !GetAtt Database.MasterUserSecret.SecretArn
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action: sns:Subscribe
+              Resource: !Ref AlertTopic
+        - LambdaInvokePolicy:
+            FunctionName: !Ref IngestFunction
+    Metadata:
+      DockerContext: ../backend
+      Dockerfile: Dockerfile
+      DockerTag: api
+
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      FunctionName: clusterradar-ingest
+      Description: Scans the SEC EDGAR daily index for Form 4 filings, stores them and detects clusters
+      Timeout: 900
+      ReservedConcurrentExecutions: 1 # the code also takes a Postgres advisory lock
+      ImageConfig:
+        Command: ["app.handlers.ingest_handler"]
+      Environment:
+        Variables:
+          MAX_FILINGS_PER_RUN: "600"
+          BACKFILL_DAYS: "7"
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(30 minutes)
+            Description: Poll SEC EDGAR for new Form 4 filings
+            RetryPolicy:
+              MaximumRetryAttempts: 0 # the next run resumes where this one stopped
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !GetAtt Database.MasterUserSecret.SecretArn
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertTopic.TopicName
+    Metadata:
+      DockerContext: ../backend
+      Dockerfile: Dockerfile
+      DockerTag: ingest
+
+  MigrateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      FunctionName: clusterradar-migrate
+      Description: Applies backend/app/schema.sql; invoke after each deploy
+      Timeout: 60
+      ImageConfig:
+        Command: ["app.handlers.migrate_handler"]
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !GetAtt Database.MasterUserSecret.SecretArn
+    Metadata:
+      DockerContext: ../backend
+      Dockerfile: Dockerfile
+      DockerTag: migrate
+
+  # ------------------------------------------------------------------ monitoring
+  IngestErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The EDGAR ingestion function is failing
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref IngestFunction
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 2
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+Outputs:
+  ApiUrl:
+    Description: Set as VITE_API_BASE_URL in the frontend
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  CognitoUserPoolId:
+    Description: Set as VITE_COGNITO_USER_POOL_ID
+    Value: !Ref UserPool
+  CognitoUserPoolClientId:
+    Description: Set as VITE_COGNITO_CLIENT_ID
+    Value: !Ref UserPoolClient
+  AlertTopicArn:
+    Value: !Ref AlertTopic
+  DatabaseEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
