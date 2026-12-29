@@ -24,6 +24,9 @@ class Settings:
     max_filings_per_run: int
     backfill_days: int
     demo_autoseed: bool
+    embedding_model_id: str  # empty: store text without vectors
+    embedding_region: str
+    max_documents_per_run: int
 
 
 def _database_url_from_secret(secret_arn: str) -> str:
@@ -69,4 +72,7 @@ def get_settings() -> Settings:
         max_filings_per_run=int(os.environ.get("MAX_FILINGS_PER_RUN", "600")),
         backfill_days=int(os.environ.get("BACKFILL_DAYS", "7")),
         demo_autoseed=os.environ.get("DEMO_AUTOSEED", "true").lower() == "true",
+        embedding_model_id=os.environ.get("EMBEDDING_MODEL_ID", ""),
+        embedding_region=os.environ.get("EMBEDDING_REGION", ""),
+        max_documents_per_run=int(os.environ.get("MAX_DOCUMENTS_PER_RUN", "40")),
     )

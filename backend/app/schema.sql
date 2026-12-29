@@ -1,6 +1,7 @@
 -- ClusterRadar schema. Idempotent: safe to run on every deploy (python -m app.migrate).
 
 create extension if not exists pgcrypto;
+create extension if not exists vector;
 
 create table if not exists companies (
     id uuid primary key default gen_random_uuid(),
@@ -164,3 +165,33 @@ create table if not exists radar_settings (
     updated_at timestamptz not null default now()
 );
 insert into radar_settings (id) values ('default') on conflict do nothing;
+
+-- Filing text for search: Form 4 notes, and the 8-K, 10-Q and 10-K filings around each cluster.
+alter table companies add column if not exists documents_checked_at timestamptz;
+
+create table if not exists documents (
+    id uuid primary key default gen_random_uuid(),
+    company_id uuid not null references companies (id) on delete cascade,
+    accession_number text not null unique,
+    form_type text not null check (form_type in ('4', '4/A', '8-K', '10-Q', '10-K')),
+    filed_at date not null,
+    source_url text not null,
+    created_at timestamptz not null default now()
+);
+create index if not exists documents_company_filed_idx on documents (company_id, filed_at);
+
+-- No vector index: searches are limited to one company, so an exact scan stays small.
+create table if not exists chunks (
+    id uuid primary key default gen_random_uuid(),
+    document_id uuid not null references documents (id) on delete cascade,
+    company_id uuid not null references companies (id) on delete cascade,
+    chunk_index integer not null,
+    section text not null default '',
+    content text not null,
+    embedding vector(1024),
+    embedding_model text,
+    search tsvector generated always as (to_tsvector('english', section || ' ' || content)) stored,
+    unique (document_id, chunk_index)
+);
+create index if not exists chunks_company_idx on chunks (company_id);
+create index if not exists chunks_search_idx on chunks using gin (search);

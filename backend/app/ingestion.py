@@ -9,13 +9,14 @@ from datetime import date, timedelta
 import psycopg
 
 from . import alerts
+from .corpus import record_filing_error, store_notes
+from .db import INGEST_LOCK_ID
 from .detection import DetectedCluster, Purchase, detect_clusters
 from .edgar import EdgarClient, EdgarError, IndexEntry, ParsedFiling, daily_index_url, fetch_filing, parse_daily_index
 from .settings_store import get_settings_row, rule_settings
 
 log = logging.getLogger(__name__)
 
-INGEST_LOCK_ID = 4_201_337  # pg advisory lock: only one ingestion runs at a time
 MAX_PARSE_ATTEMPTS = 3
 
 
@@ -132,6 +133,7 @@ def persist_filing(connection: psycopg.Connection, filing: ParsedFiling, source:
                 "filed_at": filing.filed_at,
             },
         )
+    store_notes(connection, company_id, filing)
     return str(company_id), len(filing.transactions)
 
 
@@ -446,14 +448,7 @@ def ingest(
                         touched_companies.add(company_id)
                 except (EdgarError, psycopg.DataError, psycopg.IntegrityError, ValueError) as exc:
                     result.errors.append(f"{entry.accession_number}: {exc}")
-                    connection.execute(
-                        """
-                        insert into filing_errors (accession_number, error) values (%s, %s)
-                        on conflict (accession_number) do update set error = excluded.error,
-                            attempts = filing_errors.attempts + 1, last_attempt_at = now()
-                        """,
-                        (entry.accession_number, str(exc)[:1000]),
-                    )
+                    record_filing_error(connection, entry.accession_number, exc)
 
             complete = len(batch) == len(pending)
             _mark_day(connection, day, "complete" if complete else "partial", len(entries))
