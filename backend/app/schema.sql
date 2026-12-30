@@ -167,17 +167,22 @@ create table if not exists radar_settings (
 insert into radar_settings (id) values ('default') on conflict do nothing;
 
 -- Filing text for search: Form 4 notes, and the 8-K, 10-Q and 10-K filings around each cluster.
-alter table companies add column if not exists documents_checked_at timestamptz;
+alter table companies add column if not exists documents_checked_at timestamptz; -- everything found was stored
+alter table companies add column if not exists documents_tried_at timestamptz;
 
 create table if not exists documents (
     id uuid primary key default gen_random_uuid(),
     company_id uuid not null references companies (id) on delete cascade,
     accession_number text not null unique,
-    form_type text not null check (form_type in ('4', '4/A', '8-K', '8-K/A', '10-Q', '10-Q/A', '10-K', '10-K/A')),
+    form_type text not null,
     filed_at date not null,
     source_url text not null,
     created_at timestamptz not null default now()
 );
+-- Kept outside the table so that a longer list also reaches existing databases.
+alter table documents drop constraint if exists documents_form_type_check;
+alter table documents add constraint documents_form_type_check
+    check (form_type in ('4', '4/A', '8-K', '8-K/A', '10-Q', '10-Q/A', '10-K', '10-K/A'));
 create index if not exists documents_company_filed_idx on documents (company_id, filed_at);
 
 -- No vector index: searches are limited to one company, so an exact scan stays small.

@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 DAYS_BEFORE_CLUSTER = 180
 DAYS_AFTER_CLUSTER = 30
 MAX_FETCH_ATTEMPTS = 3
-MAX_EMBED_FAILURES = 3
+PROBE_TEXT = "insider purchase"  # known-good text, to tell a bad passage from an outage
 MAX_UNAVAILABLE = 3  # stop the run after this many failures on SEC's side
 EMBED_BATCH = 32
 RECHECK_HOURS = 20  # a company's filing list is read about once a day
@@ -149,7 +149,7 @@ def _companies_to_check(connection: psycopg.Connection) -> list[dict]:
                         and (co.documents_checked_at is null
                              or co.documents_checked_at < now() - make_interval(hours => %s)
                              or co.documents_checked_at < c.first_detected_at))
-        order by documents_checked_at nulls first
+        order by documents_tried_at nulls first
         """,
         (RECHECK_HOURS,),
     ).fetchall()
@@ -195,6 +195,8 @@ def _sync_company(
     max_documents: int,
     deadline: float,
 ) -> None:
+    # A company that keeps failing goes to the back of the queue instead of blocking the others.
+    connection.execute("update companies set documents_tried_at = now() where id = %s", (company["id"],))
     listing = client.get_text(submissions_url(company["cik"]))
     if listing is None:
         raise EdgarError(f"No filing list for CIK {company['cik']}")
@@ -237,22 +239,24 @@ def _sync_company(
         connection.execute("update companies set documents_checked_at = now() where id = %s", (company["id"],))
 
 
-def _embed_rows(embedder: Embedder, rows: list[dict], result: SyncResult) -> list[tuple[dict, list[float]]]:
+def _embed_rows(
+    embedder: Embedder, rows: list[dict], result: SyncResult, deadline: float
+) -> list[tuple[dict, list[float]]]:
     """(row, vector) pairs. If the batch fails, try its rows one by one so a bad one does not block the rest."""
     texts = [f"{row['section']}\n{row['content']}".strip() for row in rows]
     try:
         return list(zip(rows, embedder.embed(texts), strict=True))
     except Exception:
         log.warning("Embedding a batch failed, trying its passages one by one", exc_info=True)
-    done, failures = [], 0
+    embedder.embed([PROBE_TEXT])  # raises when the service is down, rather than one of the texts being bad
+    done = []
     for row, text in zip(rows, texts, strict=True):
+        if time.monotonic() >= deadline:
+            break
         try:
             done.append((row, embedder.embed([text])[0]))
         except Exception as exc:
-            failures += 1
             result.errors.append(f"Embedding passage {row['id']}: {exc}")
-            if failures >= MAX_EMBED_FAILURES and not done:
-                raise  # the service is down, not the text
     return done
 
 
@@ -268,7 +272,7 @@ def _embed_pending(connection: psycopg.Connection, embedder: Embedder, result: S
         ).fetchall()
         if not rows:
             return
-        embedded = _embed_rows(embedder, rows, result)
+        embedded = _embed_rows(embedder, rows, result, deadline)
         done = {row["id"] for row, _ in embedded}
         tried += [row["id"] for row in rows if row["id"] not in done]
         with connection.transaction(), connection.cursor() as cursor:

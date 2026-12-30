@@ -335,3 +335,60 @@ def test_a_notes_failure_keeps_the_form_4(conn, monkeypatch):
     with conn.transaction():
         persist_filing(conn, noted_filing())
     assert count(conn, "select count(*) as n from transactions") == 1
+
+
+def test_amendments_can_be_stored_after_an_upgrade(conn):
+    from app.db import apply_schema
+
+    conn.execute("alter table documents drop constraint documents_form_type_check")
+    conn.execute("alter table documents add constraint documents_form_type_check check (form_type in ('8-K'))")
+    apply_schema(conn)
+    company_id = store_cluster(conn)
+    added = corpus.store_text(
+        conn,
+        company_id=company_id,
+        accession_number="x",
+        form_type="8-K/A",
+        filed_at=date.today(),
+        source_url="",
+        text="Corrected.",
+    )
+    assert added == 1
+
+
+def test_bad_passages_at_the_front_do_not_block_the_others(conn):
+    company_id = store_cluster(conn)
+    for n in range(8):
+        corpus.store_text(
+            conn,
+            company_id=company_id,
+            accession_number=f"d{n}",
+            form_type="8-K",
+            filed_at=date.today(),
+            source_url="",
+            text="bad" if n < 5 else "good",
+        )
+
+    class Picky(FakeEmbedder):
+        def embed(self, texts):
+            if "bad" in texts:
+                raise RuntimeError("rejected")
+            return super().embed(texts)
+
+    result = corpus.SyncResult()
+    corpus._embed_pending(conn, Picky(), result, deadline=corpus.time.monotonic() + 30)
+    assert result.embedded == 3 and len(result.errors) == 5
+
+
+def test_a_company_that_keeps_failing_goes_to_the_back_of_the_queue(conn, sec):
+    first = store_cluster(conn)
+    second = store_cluster(conn, issuer="0002222222", prefix="B")
+    run_detection(conn, [first, second])
+    many_filings(sec, 3)  # listed for the first company, but none can be fetched
+    corpus.sync(conn, sec, None, max_documents=1)
+    tried = conn.execute("select count(*) as n from companies where documents_tried_at is not null").fetchone()["n"]
+    assert tried == 2
+    sec.requests.clear()
+    conn.execute("update companies set documents_tried_at = now() - interval '1 day' where id = %s", (second,))
+    corpus.sync(conn, sec, None, max_documents=0)
+    assert sec.requests[0] == "/submissions/CIK0002222222.json"

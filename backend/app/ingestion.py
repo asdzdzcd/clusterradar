@@ -435,7 +435,11 @@ def ingest(
             if day.weekday() >= 5:  # EDGAR publishes no daily index on weekends
                 _mark_day(connection, day, "no_index", 0)
                 continue
-            text = client.get_text(daily_index_url(day))
+            try:
+                text = client.get_text(daily_index_url(day))
+            except EdgarError as exc:  # stop here, but still detect clusters in what was stored
+                result.errors.append(f"Index for {day}: {exc}")
+                break
             if text is None:
                 # Today's and yesterday's index may not be published yet; an older weekday
                 # without one is a federal holiday.
