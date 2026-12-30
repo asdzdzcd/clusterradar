@@ -88,7 +88,18 @@ def test_a_full_question_finds_passages_sharing_some_words(conn, company):
 def test_meaning_finds_what_keywords_miss(conn, company):
     assert found(search_filings(conn, company, "debt", method="keyword")) == []
     result = search_filings(conn, company, "debt", AxisEmbedder())
-    assert result.method == "hybrid" and found(result)[0] == "A-debt"
+    assert result.method == "vector" and found(result)[0] == "A-debt"
+
+
+def test_passages_without_a_vector_yet_are_still_found(conn, company):
+    add(conn, company, "A-new", "Our debt was refinanced.", form="8-K")
+    result = search_filings(conn, company, "refinanced", AxisEmbedder())
+    assert result.method == "hybrid" and "A-new" in found(result)
+
+
+def test_hybrid_merges_both_rankings(conn, company):
+    result = search_filings(conn, company, "debt of the Ohio plant", AxisEmbedder(), method="hybrid")
+    assert result.method == "hybrid" and set(found(result)) == {"A-debt", "A-plant"}
 
 
 def test_other_companies_are_never_returned(conn, company):

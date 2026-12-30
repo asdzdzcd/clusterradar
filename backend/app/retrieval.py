@@ -1,4 +1,7 @@
-"""Search one company's filing text by keywords and by meaning, and merge the two rankings."""
+"""Search one company's filing text by meaning, by keywords, or by both merged.
+
+Meaning alone is the default because it ranked best in evals/retrieval.py.
+"""
 
 from __future__ import annotations
 
@@ -98,6 +101,19 @@ def _vector_ranking(connection: psycopg.Connection, vector: list[float], model: 
     return [row["id"] for row in rows]
 
 
+def _has_unembedded(connection: psycopg.Connection, model: str, params: dict) -> bool:
+    row = connection.execute(
+        f"""
+        select exists (
+            select 1 from chunks k join documents d on d.id = k.document_id
+            where {FILTERS} and (k.embedding is null or k.embedding_model is distinct from %(model)s)
+        ) as pending
+        """,
+        {**params, "model": model},
+    ).fetchone()
+    return row["pending"]
+
+
 def _embed_query(embedder: Embedder | None, query: str) -> list[float] | None:
     """None when vectors are off or the embedding service fails: keyword search still works."""
     if embedder is None:
@@ -135,9 +151,13 @@ def search_filings(
     date_from: date | None = None,
     date_to: date | None = None,
     limit: int = 5,
-    method: Method = "hybrid",
+    method: Method = "vector",
 ) -> SearchResult:
-    """The passages of one company's filings that best match `query`, best first."""
+    """The passages of one company's filings that best match `query`, best first.
+
+    "vector" becomes "hybrid" while some passages still wait for their vector, because vector
+    search cannot see those, and "keyword" when the query itself cannot be embedded.
+    """
     query = " ".join(query.replace("\x00", " ").split())
     if not query or len(query) > MAX_QUERY_CHARS:
         raise ValueError(f"The query must have 1 to {MAX_QUERY_CHARS} characters")
@@ -151,7 +171,7 @@ def search_filings(
     }
     vector = None if method == "keyword" else _embed_query(embedder, query)
     by_vector = _vector_ranking(connection, vector, embedder.model, params) if vector and embedder else []
-    if method == "vector" and by_vector:
+    if method == "vector" and by_vector and embedder and not _has_unembedded(connection, embedder.model, params):
         return SearchResult("vector", _load(connection, fuse([by_vector]), limit))
     by_keyword = _keyword_ranking(connection, query, params)
     used: Method = "hybrid" if by_vector else "keyword"

@@ -4,11 +4,13 @@ Runs the questions in data/questions.json against the filings in data/filings.js
 are fictional and short, so the scores compare search methods; they do not predict results on
 real filings. Everything is loaded in one transaction and rolled back, so nothing is kept.
 
-Vector and hybrid search are measured only when EMBEDDING_MODEL_ID is set (Bedrock bills per use).
+Vector and hybrid search need an embedding model: add `--local` for a free one that runs on this
+computer (see local_model.py), or set EMBEDDING_MODEL_ID to use Bedrock, which bills per use.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -129,9 +131,21 @@ def report(outcomes: dict[Method, list[Outcome]]) -> str:
     return "\n".join(lines)
 
 
+def _choose_embedder(local: bool) -> Embedder | None:
+    if not local:
+        return get_embedder(get_settings())
+    from .local_model import LocalEmbedder
+
+    return LocalEmbedder()
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Measure filing search")
+    parser.add_argument("--local", action="store_true", help="use a free embedding model on this computer")
+    embedder = _choose_embedder(parser.parse_args().local)
     with connect() as connection:
-        print(report(evaluate(connection, get_embedder(get_settings()))))
+        outcomes = evaluate(connection, embedder)
+    print(f"Embedding model: {embedder.model if embedder else 'none'}\n\n{report(outcomes)}")
 
 
 if __name__ == "__main__":
