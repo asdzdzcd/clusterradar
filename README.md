@@ -32,6 +32,20 @@ After each Form 4 run, the same Lambda collects the text around every active clu
 
 To add footnotes to cluster filings stored by an earlier version, run `python -m app.backfill` once.
 
+## Filing search
+
+`app/retrieval.py` searches one company's stored text. It ranks passages by keywords (PostgreSQL full-text search) and by meaning (pgvector), then merges the two rankings with reciprocal rank fusion. If vectors are off or the embedding call fails, it uses keywords alone and says so in the result. There is no API route or screen for it yet.
+
+`python -m evals.retrieval` measures it with 30 questions about 10 short, fictional filings. "Different words" means the question avoids the wording of the filing.
+
+| Method | Questions | n | recall@1 | recall@5 | MRR |
+|---|---|---|---|---|---|
+| keyword | all | 30 | 57% | 60% | 0.58 |
+| keyword | same words | 14 | 93% | 100% | 0.96 |
+| keyword | different words | 16 | 25% | 25% | 0.25 |
+
+Vector and hybrid search have not been measured yet: they need an embedding model. The filings are fictional and were written together with the questions, so use these numbers to compare methods, not to predict results on real filings.
+
 ## Layout
 
 | Path | |

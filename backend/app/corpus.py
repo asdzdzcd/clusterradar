@@ -19,7 +19,7 @@ from .chunking import chunk_text
 from .db import INGEST_LOCK_ID
 from .documents import DateRange, FilingRef, fetch_text, older_lists, parse_submissions, submissions_url
 from .edgar import EdgarClient, EdgarError, EdgarUnavailable, ParsedFiling, extract_ownership_xml, parse_ownership_xml
-from .embeddings import DIMENSIONS, Embedder
+from .embeddings import DIMENSIONS, Embedder, passage_text, vector_literal
 
 __all__ = [
     "DIMENSIONS",
@@ -243,7 +243,7 @@ def _embed_rows(
     embedder: Embedder, rows: list[dict], result: SyncResult, deadline: float
 ) -> list[tuple[dict, list[float]]]:
     """(row, vector) pairs. If the batch fails, try its rows one by one so a bad one does not block the rest."""
-    texts = [f"{row['section']}\n{row['content']}".strip() for row in rows]
+    texts = [passage_text(row["section"], row["content"]) for row in rows]
     try:
         return list(zip(rows, embedder.embed(texts), strict=True))
     except Exception:
@@ -278,7 +278,7 @@ def _embed_pending(connection: psycopg.Connection, embedder: Embedder, result: S
         with connection.transaction(), connection.cursor() as cursor:
             cursor.executemany(
                 "update chunks set embedding = %s::vector, embedding_model = %s where id = %s",
-                [(f"[{','.join(map(str, vector))}]", embedder.model, row["id"]) for row, vector in embedded],
+                [(vector_literal(vector), embedder.model, row["id"]) for row, vector in embedded],
             )
         result.embedded += len(embedded)
 

@@ -18,6 +18,16 @@ class Embedder(Protocol):
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 
 
+def vector_literal(vector: list[float]) -> str:
+    """A vector as pgvector text input; cast it with ::vector."""
+    return f"[{','.join(map(str, vector))}]"
+
+
+def passage_text(section: str, content: str) -> str:
+    """What is embedded for a passage: its section heading gives the vector context."""
+    return f"{section}\n{content}".strip()
+
+
 class TitanEmbedder:
     def __init__(self, model: str, client: Any):
         self.model = model
