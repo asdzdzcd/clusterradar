@@ -31,7 +31,7 @@ def test_text_sync_gets_the_time_left_before_the_lambda_timeout(ingested, monkey
 
     monkeypatch.setattr(corpus, "sync", sync)
     summary = handlers.ingest_handler({}, Context(900))
-    handlers.ingest_handler({}, Context(100))
+    handlers.ingest_handler({}, Context(160))
     assert summary["status"] == "success" and summary["text"]["documents"] == 2
     assert limits == [300, 40]
 

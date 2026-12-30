@@ -173,7 +173,7 @@ create table if not exists documents (
     id uuid primary key default gen_random_uuid(),
     company_id uuid not null references companies (id) on delete cascade,
     accession_number text not null unique,
-    form_type text not null check (form_type in ('4', '4/A', '8-K', '10-Q', '10-K')),
+    form_type text not null check (form_type in ('4', '4/A', '8-K', '8-K/A', '10-Q', '10-Q/A', '10-K', '10-K/A')),
     filed_at date not null,
     source_url text not null,
     created_at timestamptz not null default now()

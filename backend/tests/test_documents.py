@@ -53,6 +53,7 @@ def test_filing_list_is_filtered_by_form_and_date_range():
         [
             ("0000320193-26-000004", "8-K", "2026-03-10", "b.htm"),
             ("0000320193-26-000003", "4", "2026-03-09", "form4.xml"),
+            ("0000320193-26-000006", "8-K/A", "2026-03-01", "c.htm"),
             ("0000320193-26-000002", "10-Q", "2026-02-01", "a.htm"),
             ("0000320193-25-000001", "10-K", "2025-01-01", "old.htm"),
             ("0000320193-26-000005", "8-K", "2026-06-01", "late.htm"),
@@ -61,9 +62,10 @@ def test_filing_list_is_filtered_by_form_and_date_range():
     refs = parse_submissions(text, CIK, [(date(2026, 1, 1), date(2026, 3, 10))])
     assert [(ref.form_type, ref.filed_at) for ref in refs] == [
         ("8-K", date(2026, 3, 10)),
+        ("8-K/A", date(2026, 3, 1)),
         ("10-Q", date(2026, 2, 1)),
     ]
-    assert refs[1].document_url == "https://www.sec.gov/Archives/edgar/data/320193/000032019326000002/a.htm"
+    assert refs[2].document_url == "https://www.sec.gov/Archives/edgar/data/320193/000032019326000002/a.htm"
 
 
 @pytest.mark.parametrize("text", ["not json", "[]", '{"filings": {}}', '{"filings": {"recent": {"form": ["8-K"]}}}'])

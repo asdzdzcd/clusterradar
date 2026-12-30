@@ -11,9 +11,10 @@ from typing import Protocol
 
 from .edgar import SEC_ARCHIVES, EdgarError, pad_cik
 
-COMPANY_FORMS = frozenset({"8-K", "10-Q", "10-K"})
+COMPANY_FORMS = frozenset({"8-K", "8-K/A", "10-Q", "10-Q/A", "10-K", "10-K/A"})
 
 DateRange = tuple[date, date]
+OLDER_LIST_NAME = re.compile(r"^CIK\d{10}-submissions-\d+\.json$")
 
 
 class TextClient(Protocol):
@@ -27,6 +28,10 @@ class FilingRef:
     form_type: str
     filed_at: date
     primary_document: str
+
+    @property
+    def is_eight_k(self) -> bool:
+        return self.form_type.startswith("8-K")
 
     @property
     def folder_url(self) -> str:
@@ -43,7 +48,7 @@ class FilingRef:
     @property
     def source_url(self) -> str:
         """The page a reader should open. An 8-K's text spans several files, so link to its index."""
-        return f"{self.folder_url}/{self.accession_number}-index.htm" if self.form_type == "8-K" else self.document_url
+        return f"{self.folder_url}/{self.accession_number}-index.htm" if self.is_eight_k else self.document_url
 
 
 # --------------------------------------------------------------------------- filing list
@@ -56,11 +61,11 @@ def submissions_url(cik: str) -> str:
 def parse_submissions(text: str, cik: str, ranges: list[DateRange]) -> list[FilingRef]:
     """Company filings filed within any of `ranges` (inclusive), newest first as EDGAR lists them.
 
-    Only the "recent" block is read. It holds at least a year of filings, which is more
-    than the radar looks back.
+    `text` is a company's main list, or one of its older lists (see `older_lists`).
     """
     try:
-        recent = json.loads(text)["filings"]["recent"]
+        data = json.loads(text)
+        recent = data["filings"]["recent"] if "filings" in data else data
         rows = [
             FilingRef(cik, accession, form, date.fromisoformat(filed), document)
             for accession, form, filed, document in zip(
@@ -77,8 +82,23 @@ def parse_submissions(text: str, cik: str, ranges: list[DateRange]) -> list[Fili
     return [
         row
         for row in rows
-        if (row.primary_document or row.form_type == "8-K")
-        and any(start <= row.filed_at <= end for start, end in ranges)
+        if (row.primary_document or row.is_eight_k) and any(start <= row.filed_at <= end for start, end in ranges)
+    ]
+
+
+def older_lists(text: str, ranges: list[DateRange]) -> list[str]:
+    """URLs of the older filing lists that overlap `ranges`. The main list holds about a year."""
+    try:
+        files = [
+            (entry["name"], date.fromisoformat(entry["filingFrom"]), date.fromisoformat(entry["filingTo"]))
+            for entry in json.loads(text)["filings"].get("files", [])
+        ]
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise EdgarError(f"Unexpected index of older filings: {exc!r}") from exc
+    return [
+        f"https://data.sec.gov/submissions/{name}"
+        for name, first, last in files
+        if OLDER_LIST_NAME.match(name) and any(first <= end and last >= start for start, end in ranges)
     ]
 
 
@@ -151,7 +171,7 @@ def _eight_k_text(submission: str) -> str:
     for kind, body in submission_documents(submission):
         if body.lstrip().upper().startswith("<PDF>"):
             continue
-        if kind == "8-K":
+        if kind in ("8-K", "8-K/A"):
             sections.append(html_to_text(body))
         elif kind.startswith("EX-99"):
             sections.append(f"Exhibit {kind}\n{html_to_text(body)}")
@@ -159,11 +179,10 @@ def _eight_k_text(submission: str) -> str:
 
 
 def fetch_text(client: TextClient, ref: FilingRef) -> str:
-    is_eight_k = ref.form_type == "8-K"
-    raw = client.get_text(ref.submission_url if is_eight_k else ref.document_url)
+    raw = client.get_text(ref.submission_url if ref.is_eight_k else ref.document_url)
     if raw is None:
         raise EdgarError(f"{ref.form_type} {ref.accession_number} not found")
-    text = _eight_k_text(raw) if is_eight_k else html_to_text(raw)
+    text = _eight_k_text(raw) if ref.is_eight_k else html_to_text(raw)
     if not text:
         raise EdgarError(f"{ref.form_type} {ref.accession_number} has no readable text")
     return text

@@ -22,7 +22,7 @@ logging.getLogger().setLevel(logging.INFO)
 log = logging.getLogger(__name__)
 
 MAX_SYNC_SECONDS = 300
-SHUTDOWN_SECONDS = 60  # left unused before the Lambda timeout, so the last document can finish
+SHUTDOWN_SECONDS = 120  # left unused before the Lambda timeout: one SEC request can take 90 s with its retries
 
 
 def _sync_corpus(connection, client: EdgarClient, seconds: float) -> dict[str, Any]:

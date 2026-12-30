@@ -1,5 +1,6 @@
 """Database-backed tests for storing, embedding and syncing filing text."""
 
+import json
 from datetime import date, timedelta
 
 import httpx
@@ -269,3 +270,68 @@ def test_client_separates_outages_from_bad_files(monkeypatch, reply, error):
     with pytest.raises(edgar.EdgarError) as caught:
         client.get_text("https://www.sec.gov/x")
     assert type(caught.value) is error
+
+
+def test_older_filing_lists_are_read_when_the_window_needs_them(conn, sec):
+    cluster(conn)
+    accession = "0001111111-25-000001"
+    main = json.loads(submissions([(EIGHT_K_ACCESSION, "8-K", day(4), "main.htm")]))
+    older = json.loads(submissions([(accession, "8-K/A", day(100), "old.htm")]))["filings"]["recent"]
+    main["filings"]["files"] = [
+        {"name": "CIK0001111111-submissions-001.json", "filingFrom": day(150), "filingTo": day(90)},
+        {"name": "CIK0001111111-submissions-002.json", "filingFrom": day(900), "filingTo": day(800)},
+    ]
+    sec.files["/submissions/CIK0001111111.json"] = json.dumps(main)
+    sec.files["/submissions/CIK0001111111-submissions-001.json"] = json.dumps(older)
+    sec.files[f"/Archives/edgar/data/1111111/{accession.replace('-', '')}/{accession}.txt"] = EIGHT_K
+    result = corpus.sync(conn, sec, None)
+    assert (result.status, result.documents) == ("success", 2)
+    assert not any("002.json" in path for path in sec.requests)
+
+
+def test_a_new_cluster_is_fetched_without_waiting_for_the_daily_check(conn, sec):
+    cluster(conn)
+    corpus.sync(conn, sec, None)
+    before = len(sec.requests)
+    conn.execute("update clusters set first_detected_at = now() + interval '1 second'")
+    corpus.sync(conn, sec, None)
+    assert len(sec.requests) == before + 1
+
+
+def test_one_bad_passage_does_not_block_the_other_vectors(conn, sec):
+    cluster(conn)
+
+    class Picky(FakeEmbedder):
+        def embed(self, texts):
+            if any("Revenue fell" in text for text in texts):
+                raise RuntimeError("bad passage")
+            return super().embed(texts)
+
+    result = corpus.sync(conn, sec, Picky())
+    total = count(conn, "select count(*) as n from chunks")
+    assert result.embedded == total - 1 and "bad passage" in result.errors[0]
+
+
+def test_backfill_stops_when_sec_is_unavailable(conn, sec, monkeypatch):
+    cluster(conn)
+    conn.execute("update filings set source_url = 'https://www.sec.gov/' || accession_number || '-index.htm'")
+    asked = []
+
+    def outage(url: str):
+        asked.append(url)
+        raise edgar.EdgarUnavailable("SEC returned 503")
+
+    monkeypatch.setattr(sec, "get_text", outage)
+    assert corpus.backfill_notes(conn, sec).status == "partial"
+    assert len(asked) == 1
+
+
+def test_a_notes_failure_keeps_the_form_4(conn, monkeypatch):
+    def broken(*args, **kwargs):
+        with conn.transaction():
+            conn.execute("select 'x'::integer")
+
+    monkeypatch.setattr("app.ingestion.store_notes", broken)
+    with conn.transaction():
+        persist_filing(conn, noted_filing())
+    assert count(conn, "select count(*) as n from transactions") == 1

@@ -17,7 +17,7 @@ import psycopg
 
 from .chunking import chunk_text
 from .db import INGEST_LOCK_ID
-from .documents import DateRange, FilingRef, fetch_text, parse_submissions, submissions_url
+from .documents import DateRange, FilingRef, fetch_text, older_lists, parse_submissions, submissions_url
 from .edgar import EdgarClient, EdgarError, EdgarUnavailable, ParsedFiling, extract_ownership_xml, parse_ownership_xml
 from .embeddings import DIMENSIONS, Embedder
 
@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 DAYS_BEFORE_CLUSTER = 180
 DAYS_AFTER_CLUSTER = 30
 MAX_FETCH_ATTEMPTS = 3
+MAX_EMBED_FAILURES = 3
 MAX_UNAVAILABLE = 3  # stop the run after this many failures on SEC's side
 EMBED_BATCH = 32
 RECHECK_HOURS = 20  # a company's filing list is read about once a day
@@ -143,9 +144,11 @@ def _companies_to_check(connection: psycopg.Connection) -> list[dict]:
         """
         select id, cik from companies co
         where source = 'edgar'
-          and (documents_checked_at is null or documents_checked_at < now() - make_interval(hours => %s))
           and exists (select 1 from clusters c
-                      where c.company_id = co.id and c.status = 'active' and not c.is_demo)
+                      where c.company_id = co.id and c.status = 'active' and not c.is_demo
+                        and (co.documents_checked_at is null
+                             or co.documents_checked_at < now() - make_interval(hours => %s)
+                             or co.documents_checked_at < c.first_detected_at))
         order by documents_checked_at nulls first
         """,
         (RECHECK_HOURS,),
@@ -195,7 +198,13 @@ def _sync_company(
     listing = client.get_text(submissions_url(company["cik"]))
     if listing is None:
         raise EdgarError(f"No filing list for CIK {company['cik']}")
-    refs = parse_submissions(listing, company["cik"], document_ranges(connection, company["id"]))
+    ranges = document_ranges(connection, company["id"])
+    refs = parse_submissions(listing, company["cik"], ranges)
+    for url in older_lists(listing, ranges):
+        older = client.get_text(url)
+        if older is None:
+            raise EdgarError(f"Missing filing list {url}")
+        refs += parse_submissions(older, company["cik"], ranges)
     complete = True
     for ref in _missing(connection, refs):
         if result.attempted >= max_documents or _should_stop(result, deadline):
@@ -228,26 +237,46 @@ def _sync_company(
         connection.execute("update companies set documents_checked_at = now() where id = %s", (company["id"],))
 
 
+def _embed_rows(embedder: Embedder, rows: list[dict], result: SyncResult) -> list[tuple[dict, list[float]]]:
+    """(row, vector) pairs. If the batch fails, try its rows one by one so a bad one does not block the rest."""
+    texts = [f"{row['section']}\n{row['content']}".strip() for row in rows]
+    try:
+        return list(zip(rows, embedder.embed(texts), strict=True))
+    except Exception:
+        log.warning("Embedding a batch failed, trying its passages one by one", exc_info=True)
+    done, failures = [], 0
+    for row, text in zip(rows, texts, strict=True):
+        try:
+            done.append((row, embedder.embed([text])[0]))
+        except Exception as exc:
+            failures += 1
+            result.errors.append(f"Embedding passage {row['id']}: {exc}")
+            if failures >= MAX_EMBED_FAILURES and not done:
+                raise  # the service is down, not the text
+    return done
+
+
 def _embed_pending(connection: psycopg.Connection, embedder: Embedder, result: SyncResult, deadline: float) -> None:
     """Embed chunks that have no vector, or one from another model. Each batch commits on its own."""
+    tried: list = []  # passages that failed in this run, so the loop moves past them
     while time.monotonic() < deadline:
         rows = connection.execute(
             """select id, section, content from chunks
-               where embedding is null or embedding_model is distinct from %s limit %s""",
-            (embedder.model, EMBED_BATCH),
+               where (embedding is null or embedding_model is distinct from %s) and id <> all(%s::uuid[])
+               limit %s""",
+            (embedder.model, tried, EMBED_BATCH),
         ).fetchall()
         if not rows:
             return
-        vectors = embedder.embed([f"{row['section']}\n{row['content']}".strip() for row in rows])
+        embedded = _embed_rows(embedder, rows, result)
+        done = {row["id"] for row, _ in embedded}
+        tried += [row["id"] for row in rows if row["id"] not in done]
         with connection.transaction(), connection.cursor() as cursor:
             cursor.executemany(
                 "update chunks set embedding = %s::vector, embedding_model = %s where id = %s",
-                [
-                    (f"[{','.join(map(str, vector))}]", embedder.model, row["id"])
-                    for row, vector in zip(rows, vectors, strict=True)
-                ],
+                [(f"[{','.join(map(str, vector))}]", embedder.model, row["id"]) for row, vector in embedded],
             )
-        result.embedded += len(rows)
+        result.embedded += len(embedded)
 
 
 def sync(
@@ -322,6 +351,9 @@ def backfill_notes(connection: psycopg.Connection, client: EdgarClient) -> SyncR
                 added = store_notes(connection, row["company_id"], filing)
                 result.chunks += added
                 result.documents += 1 if added else 0
+            except EdgarUnavailable as exc:  # run the backfill again later
+                result.errors.append(f"{row['accession_number']}: {exc}")
+                break
             except EdgarError as exc:
                 result.errors.append(f"{row['accession_number']}: {exc}")
     if result.errors:

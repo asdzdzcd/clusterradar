@@ -12,7 +12,16 @@ from . import alerts
 from .corpus import record_filing_error, store_notes
 from .db import INGEST_LOCK_ID
 from .detection import DetectedCluster, Purchase, detect_clusters
-from .edgar import EdgarClient, EdgarError, IndexEntry, ParsedFiling, daily_index_url, fetch_filing, parse_daily_index
+from .edgar import (
+    EdgarClient,
+    EdgarError,
+    EdgarUnavailable,
+    IndexEntry,
+    ParsedFiling,
+    daily_index_url,
+    fetch_filing,
+    parse_daily_index,
+)
 from .settings_store import get_settings_row, rule_settings
 
 log = logging.getLogger(__name__)
@@ -133,7 +142,10 @@ def persist_filing(connection: psycopg.Connection, filing: ParsedFiling, source:
                 "filed_at": filing.filed_at,
             },
         )
-    store_notes(connection, company_id, filing)
+    try:
+        store_notes(connection, company_id, filing)  # runs in a savepoint, so a failure undoes only the notes
+    except (psycopg.DataError, psycopg.IntegrityError, psycopg.errors.ProgramLimitExceeded):
+        log.warning("Notes of %s were not stored", filing.accession_number, exc_info=True)
     return str(company_id), len(filing.transactions)
 
 
@@ -437,6 +449,7 @@ def ingest(
             result.filings_seen += len(pending)
             batch, budget = pending[:budget], budget - min(budget, len(pending))
 
+            outage = False
             for entry in batch:
                 try:
                     filing = fetch_filing(client, entry)
@@ -446,12 +459,18 @@ def ingest(
                     result.transactions_inserted += inserted
                     if any(row.transaction_code == "P" for row in filing.transactions) or filing.form_type == "4/A":
                         touched_companies.add(company_id)
+                except EdgarUnavailable as exc:  # already retried; the next run resumes this day
+                    result.errors.append(f"{entry.accession_number}: {exc}")
+                    outage = True
+                    break
                 except (EdgarError, psycopg.DataError, psycopg.IntegrityError, ValueError) as exc:
                     result.errors.append(f"{entry.accession_number}: {exc}")
                     record_filing_error(connection, entry.accession_number, exc)
 
-            complete = len(batch) == len(pending)
+            complete = len(batch) == len(pending) and not outage
             _mark_day(connection, day, "complete" if complete else "partial", len(entries))
+            if outage:
+                break
 
         if touched_companies:
             with connection.transaction():
