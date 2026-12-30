@@ -9,7 +9,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Literal
+from typing import Literal, get_args
 
 import psycopg
 
@@ -163,6 +163,10 @@ def search_filings(
         raise ValueError(f"The query must have 1 to {MAX_QUERY_CHARS} characters")
     if not 1 <= limit <= MAX_RESULTS:
         raise ValueError(f"limit must be from 1 to {MAX_RESULTS}")
+    if method not in get_args(Method):
+        raise ValueError(f"Unknown search method: {method}")
+    if isinstance(form_types, str):  # a string is a sequence too, of single letters
+        raise ValueError("form_types must be a list of form types")
     params = {
         "company_id": company_id,
         "form_types": list(form_types) if form_types else None,

@@ -36,7 +36,10 @@ def test_all_methods_are_compared_when_vectors_are_available(conn):
         def embed(self, texts):
             return [[1.0] * DIMENSIONS for _ in texts]
 
-    assert set(evaluate(conn, Constant())) == {"keyword", "vector", "hybrid"}
+    outcomes = evaluate(conn, Constant())
+    assert set(outcomes) == {"keyword", "vector", "hybrid"}
+    asked = [question["question"] for question in QUESTIONS]
+    assert all([outcome.question for outcome in results] == asked for results in outcomes.values())
     assert conn.execute("select count(*) as n from companies").fetchone()["n"] == 0
 
 

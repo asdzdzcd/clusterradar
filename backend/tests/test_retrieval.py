@@ -156,3 +156,9 @@ def test_equal_matches_come_newest_first_then_in_reading_order(conn):
     result = search_filings(conn, company, "anvils", limit=20)
     assert found(result) == ["new", "new", "mid", "mid", "old", "old"]
     assert [passage.section for passage in result.passages[:2]] == ["Item 1. Business", "Item 2. Properties"]
+
+
+@pytest.mark.parametrize("wrong", [{"method": "semantic"}, {"form_types": "10-K"}])
+def test_mistyped_options_are_rejected(conn, company, wrong):
+    with pytest.raises(ValueError):
+        search_filings(conn, company, "plant", **wrong)
