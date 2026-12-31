@@ -32,6 +32,28 @@ After each Form 4 run, the same Lambda collects the text around every active clu
 
 To add footnotes to cluster filings stored by an earlier version, run `python -m app.backfill` once.
 
+## Filing search
+
+`app/retrieval.py` searches one company's stored text in three ways: by meaning (pgvector), by keywords (PostgreSQL full-text search), or both, merged with reciprocal rank fusion. There is no API route or screen for it yet.
+
+`python -m evals.retrieval --local` measures it with 30 questions about 10 short, fictional filings. "Different words" means the question avoids the wording of the filing.
+
+| Method | Questions | n | recall@1 | recall@5 | MRR |
+|---|---|---|---|---|---|
+| keyword | all | 30 | 57% | 60% | 0.58 |
+| keyword | same words | 14 | 93% | 100% | 0.96 |
+| keyword | different words | 16 | 25% | 25% | 0.25 |
+| **vector** | all | 30 | **87%** | **97%** | **0.91** |
+| vector | same words | 14 | 100% | 100% | 1.00 |
+| vector | different words | 16 | 75% | 94% | 0.83 |
+| hybrid | all | 30 | 70% | 97% | 0.79 |
+| hybrid | same words | 14 | 100% | 100% | 1.00 |
+| hybrid | different words | 16 | 44% | 94% | 0.61 |
+
+**Search by meaning is the default** because it ranked best. Merging gives keyword matches an equal vote, which hurts when the question shares only common words with the wrong passage. Search switches to hybrid while some passages have no vector yet, and to keywords when no embedding model is available. The result always says which method ran.
+
+**Limits of these numbers:** the filings are fictional, short and written together with the questions, so they compare methods and do not predict results on real filings. They use a free local model (`mxbai-embed-large-v1`), not the Titan model used in AWS. Real filings are longer and use more exact names and codes, where keywords may help more, so measure again before relying on this choice.
+
 ## Layout
 
 | Path | |

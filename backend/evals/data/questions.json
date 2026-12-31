@@ -1,0 +1,340 @@
+[
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "same words",
+    "question": "What asbestos claims has the company recorded a reserve for?",
+    "answers": [
+      {
+        "accession": "EVAL-N-10K",
+        "section": "Item 3."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "same words",
+    "question": "What was the order backlog in the second quarter?",
+    "answers": [
+      {
+        "accession": "EVAL-N-Q2",
+        "section": "Item 2."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "same words",
+    "question": "What was gross margin in the first quarter?",
+    "answers": [
+      {
+        "accession": "EVAL-N-Q1",
+        "section": "Item 2."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "same words",
+    "question": "How much common stock can still be repurchased?",
+    "answers": [
+      {
+        "accession": "EVAL-N-10K",
+        "section": "Item 5."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "same words",
+    "question": "Has the material weakness in contract revenue review been remediated?",
+    "answers": [
+      {
+        "accession": "EVAL-N-Q2",
+        "section": "Item 4."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "same words",
+    "question": "What is the interest rate on the term loan?",
+    "answers": [
+      {
+        "accession": "EVAL-N-8K-DEAL",
+        "section": "Item 2.03"
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "same words",
+    "question": "What does Calder Valves make?",
+    "answers": [
+      {
+        "accession": "EVAL-N-8K-DEAL",
+        "section": "Exhibit EX-99.1"
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "same words",
+    "question": "How would a fall in the euro affect operating income?",
+    "answers": [
+      {
+        "accession": "EVAL-N-10K",
+        "section": "Item 7A."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "same words",
+    "question": "Are the purchased shares held by a family trust?",
+    "answers": [
+      {
+        "accession": "EVAL-N-F4",
+        "section": ""
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "Why did the top finance executive leave?",
+    "answers": [
+      {
+        "accession": "EVAL-N-8K-CFO",
+        "section": "Item 5.02"
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "Was the company hacked?",
+    "answers": [
+      {
+        "accession": "EVAL-N-10K",
+        "section": "Item 1C."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "How close is the business to violating its loan covenants?",
+    "answers": [
+      {
+        "accession": "EVAL-N-Q1",
+        "section": "Item 1A."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "Does it depend on one supplier for a critical component?",
+    "answers": [
+      {
+        "accession": "EVAL-N-10K",
+        "section": "Item 1A."
+      },
+      {
+        "accession": "EVAL-N-Q2",
+        "section": "Item 1A."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "How many staff belong to a union?",
+    "answers": [
+      {
+        "accession": "EVAL-N-10K",
+        "section": "Item 1."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "Which acquisition is planned and what will it cost?",
+    "answers": [
+      {
+        "accession": "EVAL-N-8K-DEAL",
+        "section": "Item 1.01"
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "Why did profitability get worse over the full year?",
+    "answers": [
+      {
+        "accession": "EVAL-N-10K",
+        "section": "Item 7."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "What synergies does management forecast from the takeover?",
+    "answers": [
+      {
+        "accession": "EVAL-N-8K-DEAL",
+        "section": "Exhibit EX-99.1"
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "Where are its factories?",
+    "answers": [
+      {
+        "accession": "EVAL-N-10K",
+        "section": "Item 2."
+      }
+    ]
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "kind": "different words",
+    "question": "Why was early 2026 revenue weak?",
+    "answers": [
+      {
+        "accession": "EVAL-N-Q1",
+        "section": "Item 2."
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "same words",
+    "question": "What did the phase 2 trial show about clinical remission?",
+    "answers": [
+      {
+        "accession": "EVAL-L-8K-DATA",
+        "section": "Exhibit EX-99.1"
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "same words",
+    "question": "When do the patents covering LKS-204 expire?",
+    "answers": [
+      {
+        "accession": "EVAL-L-10K",
+        "section": "Item 1A."
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "same words",
+    "question": "Did a director adopt a Rule 10b5-1 trading plan?",
+    "answers": [
+      {
+        "accession": "EVAL-L-Q2",
+        "section": "Item 5."
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "same words",
+    "question": "How many shares were sold to existing investors and at what price?",
+    "answers": [
+      {
+        "accession": "EVAL-L-8K-FUND",
+        "section": "Item 3.02"
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "same words",
+    "question": "What was research and development expense for the year?",
+    "answers": [
+      {
+        "accession": "EVAL-L-10K",
+        "section": "Item 7."
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "different words",
+    "question": "Could the company go bankrupt?",
+    "answers": [
+      {
+        "accession": "EVAL-L-10K",
+        "section": "Item 1A."
+      },
+      {
+        "accession": "EVAL-L-Q2",
+        "section": "Item 2."
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "different words",
+    "question": "Were there any safety problems with the drug?",
+    "answers": [
+      {
+        "accession": "EVAL-L-8K-DATA",
+        "section": "Exhibit EX-99.1"
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "different words",
+    "question": "How long is the runway after the July fundraising?",
+    "answers": [
+      {
+        "accession": "EVAL-L-8K-FUND",
+        "section": "Item 8.01"
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "different words",
+    "question": "Is anyone disputing who invented the medicine?",
+    "answers": [
+      {
+        "accession": "EVAL-L-Q2",
+        "section": "Item 1."
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "different words",
+    "question": "What disease is the main product meant to treat?",
+    "answers": [
+      {
+        "accession": "EVAL-L-10K",
+        "section": "Item 1."
+      }
+    ]
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "kind": "different words",
+    "question": "Who produces the pills used in studies?",
+    "answers": [
+      {
+        "accession": "EVAL-L-10K",
+        "section": "Item 1A."
+      }
+    ]
+  }
+]

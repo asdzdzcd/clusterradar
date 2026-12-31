@@ -1,0 +1,72 @@
+[
+  {
+    "company": "Northwind Pumps (fictional)",
+    "accession": "EVAL-N-10K",
+    "form": "10-K",
+    "filed": "2026-02-20",
+    "text": "Item 1. Business\nWe design and make industrial pumps for water utilities, chemical plants and mines. About 40% of sales are replacement parts, which carry higher margins than new pumps. We employ 2,150 people, of whom 610 are covered by collective bargaining agreements.\nItem 1A. Risk Factors\nOur largest customer, a municipal water group, accounted for 23% of net sales. Losing it would hurt our results. We buy specialised steel castings from a single foundry in Ohio, and a stoppage there could halt production for up to four months. Tariffs on imported motors have raised our costs, and we may not be able to pass them on.\nItem 1C. Cybersecurity\nIn August an unauthorised party gained access to a file server. Order processing was offline for three days. No customer payment data was taken, and the incident did not have a material effect.\nItem 2. Properties\nWe own plants in Tulsa and Leeds and lease a distribution centre in Rotterdam. The Tulsa plant runs at 88% of capacity.\nItem 3. Legal Proceedings\nFormer workers have filed 41 claims alleging exposure to asbestos in gaskets sold before 1985. We have recorded a reserve of $12.4 million, and insurers have accepted coverage for most claims.\nItem 7. Management's Discussion\nNet sales rose 6% to $812 million, led by mining. Gross margin fell to 31.2% from 33.0% because of higher casting and freight costs. Capital expenditure was $38 million, mostly for a new test line in Tulsa.\nItem 7A. Market Risk\nA 10% fall in the euro against the dollar would reduce operating income by about $4 million. We hedge roughly half of our expected euro receipts with forward contracts.\nItem 9A. Controls and Procedures\nManagement identified a material weakness in how revenue on long-term contracts is reviewed. We are hiring two contract accountants and adding a second approval step.\nItem 5. Market for Common Equity\nWe paid quarterly dividends of $0.18 per share. The board authorised the repurchase of up to $50 million of common stock, and $31 million remains available."
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "accession": "EVAL-N-Q1",
+    "form": "10-Q",
+    "filed": "2026-05-06",
+    "text": "Item 2. Management's Discussion\nFirst quarter net sales fell 3% to $188 million as two mining customers postponed deliveries. Order backlog was $245 million. Gross margin was 30.1%.\nItem 1A. Risk Factors\nOur revolving credit agreement requires net debt to stay below 3.5 times adjusted earnings. The ratio was 3.2 at quarter end. A breach would let lenders demand immediate repayment.\nItem 4. Controls and Procedures\nBoth contract accountants have started work. The material weakness in contract revenue review has not yet been remediated."
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "accession": "EVAL-N-Q2",
+    "form": "10-Q",
+    "filed": "2026-08-05",
+    "text": "Item 2. Management's Discussion\nSecond quarter net sales rose 9% to $221 million as postponed mining deliveries shipped. Order backlog reached a record $290 million. Gross margin recovered to 32.4%.\nItem 1A. Risk Factors\nThe foundry that supplies our castings gave notice that it will close one of its two furnaces for repairs in October. We have built ten weeks of extra inventory.\nItem 4. Controls and Procedures\nManagement concluded that the material weakness in contract revenue review has been remediated."
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "accession": "EVAL-N-8K-CFO",
+    "form": "8-K",
+    "filed": "2026-06-12",
+    "text": "Item 5.02 Departure of Directors or Certain Officers; Election of Directors; Appointment of Certain Officers; Compensatory Arrangements of Certain Officers\nMaria Holt, Chief Financial Officer, will step down on July 31 to join a private company. Her decision did not result from any disagreement over accounting. Daniel Reyes, the controller, will serve as interim finance chief."
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "accession": "EVAL-N-8K-DEAL",
+    "form": "8-K",
+    "filed": "2026-09-03",
+    "text": "Item 1.01 Entry into a Material Definitive Agreement\nNorthwind agreed to buy Calder Valves for $140 million in cash. Closing is expected in the fourth quarter, subject to regulatory approval.\nItem 2.03 Creation of a Direct Financial Obligation\nTo fund the purchase, Northwind entered a five-year term loan of $120 million bearing interest at 2.1 percentage points above SOFR.\nExhibit EX-99.1\nCalder makes shut-off valves for desalination. Northwind expects annual cost savings of $9 million by the third year and says the combination should add to earnings per share within twelve months."
+  },
+  {
+    "company": "Northwind Pumps (fictional)",
+    "accession": "EVAL-N-F4",
+    "form": "4",
+    "filed": "2026-09-10",
+    "text": "\nF1: Purchased in multiple trades at prices from $41.10 to $41.85. F2: Shares are held by a family trust of which the reporting person is trustee. The reporting person disclaims beneficial ownership except for a pecuniary interest."
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "accession": "EVAL-L-10K",
+    "form": "10-K",
+    "filed": "2026-03-12",
+    "text": "Item 1. Business\nWe are a clinical-stage company. Our lead candidate, LKS-204, is an oral treatment for ulcerative colitis. We have no approved products and no product revenue.\nItem 1A. Risk Factors\nWe have incurred losses since inception and there is substantial doubt about our ability to continue as a going concern. We rely on one contract manufacturer in Ireland for all clinical supply. Patents covering LKS-204 begin to expire in 2038.\nItem 7. Management's Discussion\nNet loss was $74 million. Research and development expense rose to $58 million as enrolment in the phase 2 trial finished. Cash and equivalents were $49 million, which we expect to fund operations into the first quarter of 2027."
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "accession": "EVAL-L-8K-DATA",
+    "form": "8-K",
+    "filed": "2026-06-24",
+    "text": "Item 8.01 Other Events\nLarkspur reported results from the phase 2 trial of LKS-204 in 212 patients.\nExhibit EX-99.1\nThe trial met its primary endpoint: 34% of patients on the higher dose reached clinical remission at week 12, against 13% on placebo. Two patients stopped treatment because of raised liver enzymes. The company plans to meet the FDA about a phase 3 design."
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "accession": "EVAL-L-8K-FUND",
+    "form": "8-K",
+    "filed": "2026-07-02",
+    "text": "Item 3.02 Unregistered Sales of Equity Securities\nLarkspur sold 15 million shares at $6.00 to a group of existing investors, raising $90 million before fees. Existing holders were diluted by about 22%.\nItem 8.01 Other Events\nWith the proceeds, the company expects its cash to last into the second half of 2028."
+  },
+  {
+    "company": "Larkspur Bio (fictional)",
+    "accession": "EVAL-L-Q2",
+    "form": "10-Q",
+    "filed": "2026-08-11",
+    "text": "Item 2. Management's Discussion\nNet loss for the quarter was $19 million. Management concluded that the financing in July removed the substantial doubt about continuing as a going concern.\nItem 1. Legal Proceedings\nA former consultant sued in Delaware, claiming co-inventorship of the LKS-204 patents. We believe the claim is without merit.\nItem 5. Other Information\nOn June 5 a director, Priya Anand, adopted a Rule 10b5-1 trading plan covering the sale of up to 40,000 shares."
+  }
+]
