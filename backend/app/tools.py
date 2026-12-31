@@ -97,7 +97,8 @@ def _by_filing(rows: Sequence[dict[str, Any]]) -> list[SearchResult]:
 
 class ClusterTools:
     def __init__(self, connection: psycopg.Connection, cluster_id: str, embedder: Embedder | None = None) -> None:
-        cluster = cluster_detail(connection, cluster_id)
+        with connection.transaction():  # one state of the data for all of its queries
+            cluster = cluster_detail(connection, cluster_id)
         if cluster is None:
             raise ClusterNotFound
         self._connection = connection
@@ -139,13 +140,34 @@ class ClusterTools:
         return f"Stored filings, newest first: {listed}.{more}"
 
     def get_insider_history(self, insider_name: str) -> list[SearchResult]:
-        """Every stored trade in this company by one member of the cluster, newest first."""
+        """Totals of all stored trades in this company by one member of the cluster, and the newest trades."""
         members = {member["name"].casefold(): member for member in self._cluster["members"]}
         member = members.get(insider_name.strip().casefold())
         if member is None:
             names = ", ".join(member["name"] for member in self._cluster["members"])
             raise ToolInputError(f"insider_name must be one of: {names}")
-        params = (self._company_id, member["insiderId"])
+        with self._connection.transaction():  # the totals and the trades must agree
+            totals, rows = self._trades(member["insiderId"])
+        summary = [
+            f"Code {row['code']} ({'acquired' if row['direction'] == 'A' else 'disposed'}): {row['trades']} trades, "
+            f"{row['shares']:,.0f} shares, {_money(row['value'])}, from {row['first']} to {row['last']}."
+            + (
+                f" The dollar total leaves out {row['unpriced']} trades with no reported value."
+                if row["unpriced"]
+                else ""
+            )
+            for row in totals
+        ]
+        count = sum(row["trades"] for row in totals)
+        if count > len(rows):
+            summary.append(f"Only the newest {len(rows)} of these {count} trades are listed. The totals cover all.")
+        scope = "This covers only the filings ClusterRadar has collected, not the insider's full history."
+        title = f"Totals of all stored trades by {member['name']}, calculated by ClusterRadar"
+        return [_result(DATABASE_SOURCE, title, [*summary, scope]), *_by_filing(rows)]
+
+    def _trades(self, insider_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Totals of all of one insider's trades, and the newest MAX_HISTORY trades."""
+        params = (self._company_id, insider_id)
         totals = self._connection.execute(
             """select transaction_code as code, acquired_disposed as direction, count(*) as trades,
                       sum(shares) as shares, sum(value) as value,
@@ -166,19 +188,7 @@ class ClusterTools:
                order by t.transaction_date desc, t.accession_number, t.row_index limit %s""",
             (*params, MAX_HISTORY),
         ).fetchall()
-        summary = [
-            f"Code {row['code']} ({'acquired' if row['direction'] == 'A' else 'disposed'}): {row['trades']} trades, "
-            f"{row['shares']:,.0f} shares, {_money(row['value'])}, from {row['first']} to {row['last']}."
-            + (
-                f" The dollar total leaves out {row['unpriced']} trades with no reported value."
-                if row["unpriced"]
-                else ""
-            )
-            for row in totals
-        ]
-        scope = "This covers only the filings ClusterRadar has collected, not the insider's full history."
-        title = f"All stored trades by {member['name']}, calculated by ClusterRadar"
-        return [_result(DATABASE_SOURCE, title, [*summary, scope]), *_by_filing(rows)]
+        return totals, rows
 
     def search_filings(
         self,

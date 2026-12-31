@@ -96,7 +96,7 @@ def cluster(conn) -> dict:
 
 
 def queue(conn, cluster: dict, text: str = "What happened to revenue?") -> str:
-    return questions.create(conn, "me", cluster["id"], text, 20)
+    return questions.create(conn, "me", cluster["id"], text, 20).id
 
 
 def answer(conn, cluster: dict, claude: FakeClaude) -> dict:
@@ -183,7 +183,26 @@ def test_stops_when_time_runs_out(conn, cluster, monkeypatch):
     claude = FakeClaude(call("search_filings", {"query": "revenue"}))
     result = answer(conn, cluster, claude)
     assert len(claude.requests) == 1 and "too long" in result["error"]
-    assert len(result["steps"]) == 1  # time is checked after the tools, right before the next request
+    assert [step["failed"] for step in result["steps"]] == [True]  # the tool is not run either
+
+
+def test_slow_queries_are_stopped(db_url, monkeypatch):
+    monkeypatch.setattr(agent, "TOOL_QUERY_SECONDS", 1)
+    with psycopg.connect(db_url, autocommit=True) as reader:
+        agent._limit_reader(reader)
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            reader.execute("select pg_sleep(5)")
+
+
+def test_a_transaction_of_the_reader_sees_one_state(conn, cluster, db_url):
+    with psycopg.connect(db_url, autocommit=True) as reader:
+        agent._limit_reader(reader)
+        count = "select count(*) from transactions"
+        with reader.transaction():
+            before = reader.execute(count).fetchone()
+            conn.execute("delete from transactions")
+            assert reader.execute(count).fetchone() == before
+        assert reader.execute(count).fetchone() == (0,)
 
 
 def test_a_lost_request_is_not_repeated_and_its_cost_is_unknown(conn, cluster):
@@ -290,6 +309,12 @@ def test_history_covers_trades_outside_the_cluster(conn, cluster):
     assert len(results) == 3
 
 
+def test_history_says_when_trades_are_not_listed(conn, cluster, monkeypatch):
+    monkeypatch.setattr("app.tools.MAX_HISTORY", 1)
+    results = ClusterTools(conn, cluster["id"]).get_insider_history("Priya Raman")
+    assert "Only the newest 1 of these 2 trades are listed" in json.dumps(results[0]) and len(results) == 2
+
+
 def test_history_says_when_a_value_is_missing(conn, cluster):
     conn.execute("update transactions set value = null, price = null where transaction_code = 'S'")
     results = ClusterTools(conn, cluster["id"]).get_insider_history("Priya Raman")
@@ -347,6 +372,6 @@ def test_the_reader_session_blocks_writes(db_url):
     from app.db import connect
 
     with connect(db_url, autocommit=True) as reader:
-        reader.execute("set default_transaction_read_only = on")
+        agent._limit_reader(reader)
         with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
             reader.execute("delete from companies")

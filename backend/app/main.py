@@ -162,7 +162,10 @@ def _answer_locally(question_id: str) -> None:
     answer_question(question_id)
 
 
-def _start_answer(question_id: str, background: BackgroundTasks) -> None:
+NOT_STARTED = "The question could not be started. Try again."
+
+
+def _start_answer(question_id: str, is_new: bool, background: BackgroundTasks) -> None:
     """Like a sync: too slow for API Gateway, so another Lambda does it and the browser polls."""
     function_name = get_settings().ask_function_name
     if not function_name:
@@ -176,9 +179,12 @@ def _start_answer(question_id: str, background: BackgroundTasks) -> None:
         )
     except Exception as exc:
         logging.exception("Could not start question %s", question_id)
+        if not is_new:  # its first event may still be waiting in AWS
+            return
         with connect() as connection:
-            questions.fail(connection, question_id, "The question could not be started. Try again.")
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The question could not be started. Try again.") from exc
+            stopped = questions.fail_unstarted(connection, question_id, NOT_STARTED)
+        if stopped:  # otherwise AWS did get the event and only its reply was lost
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, NOT_STARTED) from exc
 
 
 @app.post("/api/questions", status_code=status.HTTP_202_ACCEPTED)
@@ -194,13 +200,15 @@ def ask_question(
         if connection.execute("select 1 from clusters where id = %s", (cluster_id,)).fetchone() is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Cluster not found")
         try:
-            question_id = questions.create(connection, user["sub"], cluster_id, body.question, settings.ask_daily_limit)
+            question_id, is_new = questions.create(
+                connection, user["sub"], cluster_id, body.question, settings.ask_daily_limit
+            )
         except questions.DailyLimitReached as exc:
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,
                 f"You have used your {settings.ask_daily_limit} questions for the last 24 hours",
             ) from exc
-    _start_answer(question_id, background)
+    _start_answer(question_id, is_new, background)
     return {"id": question_id, "status": "queued"}
 
 

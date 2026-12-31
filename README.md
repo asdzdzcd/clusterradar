@@ -68,7 +68,7 @@ An analyst can ask a question about a cluster, such as "What did the company rep
 |---|---|
 | Instructions hidden in a filing | The tools cannot write, send or open links. The server fixes the company, so Claude cannot choose another. |
 | Changes to the data | Tools use a read-only database session. |
-| Cost | Each user has a daily limit, repeated events are ignored, and Lambda never retries a question. |
+| Cost | Each user has a daily limit, a question that is still being answered is not stored twice, repeated events are ignored, and Lambda never retries a question. |
 | Unfinished answers | Refusals, cut-off replies and hitting a cap are shown as failures, never as answers. |
 | Tracing | Every tool call that runs is stored in `question_steps`. Tokens and cost are saved after each reply, for failures too. The cost is left empty when it cannot be known. |
 

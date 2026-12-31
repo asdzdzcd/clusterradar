@@ -46,7 +46,7 @@ def test_other_users_cannot_see_a_question(api):
 
 
 def test_daily_limit_is_per_user(api):
-    assert [ask(api).status_code for _ in range(3)] == [202, 202, 429]
+    assert [ask(api, f"Why now, part {n}?").status_code for n in range(3)] == [202, 202, 429]
     assert api.client.get(f"/api/clusters/{api.cluster}/questions").json()["remaining"] == 0
     api.user["sub"] = "someone else"
     assert ask(api).status_code == 202
@@ -118,6 +118,50 @@ def test_a_failed_invoke_marks_the_question_failed(api, conn, monkeypatch):
     use_lambda(monkeypatch, invoke)
     assert ask(api).status_code == 502
     assert conn.execute("select status from questions").fetchone()["status"] == "failed"
+
+
+def test_a_lost_invoke_reply_does_not_fail_a_running_question(api, conn, monkeypatch):
+    def invoke(**kwargs):
+        conn.execute("update questions set status = 'running', started_at = now()")
+        raise TimeoutError("no reply")
+
+    use_lambda(monkeypatch, invoke)
+    assert ask(api).status_code == 202
+    assert conn.execute("select status from questions").fetchone()["status"] == "running"
+
+
+def test_the_same_pending_question_is_stored_once(api, conn):
+    first = ask(api).json()["id"]
+    assert ask(api).json()["id"] == first
+    conn.execute("update questions set status = 'answered'")
+    assert ask(api).json()["id"] != first
+
+
+def test_a_failed_second_invoke_keeps_the_waiting_question(api, conn, monkeypatch):
+    use_lambda(monkeypatch, lambda **kwargs: None)
+    first = ask(api).json()["id"]
+
+    def invoke(**kwargs):
+        raise TimeoutError("no reply")
+
+    use_lambda(monkeypatch, invoke)
+    assert ask(api).json()["id"] == first
+    assert conn.execute("select status from questions").fetchone()["status"] == "queued"
+
+
+def test_another_user_never_gets_a_pending_question(api):
+    first = ask(api).json()["id"]
+    api.user["sub"] = "someone else"
+    assert ask(api).json()["id"] != first
+
+
+def test_unstarted_questions_free_the_limit_without_being_opened(api, conn):
+    for n in range(2):
+        ask(api, f"Why now, part {n}?")
+    conn.execute("update questions set created_at = now() - interval '13 minutes'")
+    assert api.client.get(f"/api/clusters/{api.cluster}/questions").json()["remaining"] == 2
+    conn.execute("update questions set status = 'queued', finished_at = null")
+    assert ask(api).status_code == 202
 
 
 def test_ask_handler(monkeypatch):

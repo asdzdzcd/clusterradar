@@ -33,6 +33,7 @@ MAX_TURNS = 8  # requests to Claude for one question
 MAX_TOKENS = 8_000  # for one request, thinking included
 MAX_SECONDS = 240  # no new request starts after this
 REQUEST_SECONDS = 240  # the last request ends by 480 s, well inside the Lambda's 600 s
+TOOL_QUERY_SECONDS = 20  # for one database query of a tool
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 SEC_URL = "https://www.sec.gov/"
 
@@ -171,7 +172,7 @@ def _build_tools(tools: ClusterTools, run: Callable[..., Any]) -> list[Any]:
 
     @beta_tool
     def get_insider_history(insider_name: str) -> Any:
-        """List every stored trade in this company by one insider of the cluster, with totals.
+        """List the stored trades in this company by one insider of the cluster: totals, then the newest trades.
 
         Use it for questions about earlier purchases or sales.
 
@@ -186,14 +187,18 @@ def _build_tools(tools: ClusterTools, run: Callable[..., Any]) -> list[Any]:
 class StepRecorder:
     """Runs a tool and stores one question_steps row for it."""
 
-    def __init__(self, connection: psycopg.Connection, question_id: str) -> None:
+    def __init__(self, connection: psycopg.Connection, question_id: str, deadline: float) -> None:
         self._connection = connection
         self._question_id = question_id
+        self._deadline = deadline
 
     def __call__(self, name: str, function: Callable[..., list[SearchResult]], **arguments: Any) -> Any:
         started = time.monotonic()
         results: list[SearchResult] = []
         error = None
+        if started >= self._deadline:  # Claude can ask for several tools at once
+            self._store(name, arguments, 0, "Not run: out of time", started)
+            raise ToolError("Out of time.")
         try:
             results = function(**arguments)
         except ToolInputError as exc:
@@ -269,13 +274,13 @@ def ask(
     question: str,
     run: Callable[..., Any],
     on_reply: Callable[[Any], None],
+    deadline: float,
 ) -> Answer:
     """Run the loop until Claude answers. Raises AskFailed when it stops for any other reason.
 
     `on_reply` gets every message as it arrives, so that usage is saved even if the process is killed.
     """
     settings = get_settings()
-    deadline = time.monotonic() + MAX_SECONDS
     runner = client.beta.messages.tool_runner(
         model=settings.ask_model,
         max_tokens=MAX_TOKENS,
@@ -349,14 +354,22 @@ def _save_usage(connection: psycopg.Connection, question_id: str, usage: Usage) 
     )
 
 
+def _limit_reader(connection: psycopg.Connection) -> None:
+    """The tools can never write, a slow query is stopped, and each transaction sees one state of the data."""
+    connection.execute("set default_transaction_read_only = on")
+    connection.execute("set default_transaction_isolation = 'repeatable read'")
+    connection.execute("select set_config('statement_timeout', %s, false)", (f"{TOOL_QUERY_SECONDS}s",))
+
+
 def answer_question(question_id: str, client: anthropic.Anthropic | None = None) -> str:
     """Answer one stored question and save the outcome. Returns its final status."""
     settings = get_settings()
     started = time.monotonic()
+    deadline = started + MAX_SECONDS
     usage = Usage(settings.ask_model)
     answer, error = None, None
     with connect(autocommit=True) as connection, connect(autocommit=True) as reader:
-        reader.execute("set default_transaction_read_only = on")  # the tools can never write
+        _limit_reader(reader)
         row = _claim(connection, question_id)
         if row is None:
             log.warning("Question %s is not queued, skipping it", question_id)
@@ -370,8 +383,8 @@ def answer_question(question_id: str, client: anthropic.Anthropic | None = None)
             if row["cluster_id"] is None:
                 raise ClusterNotFound
             tools = ClusterTools(reader, row["cluster_id"], get_embedder(settings))
-            run = StepRecorder(connection, question_id)
-            answer = ask(client or _client(), tools, row["question"], run, on_reply)
+            run = StepRecorder(connection, question_id, deadline)
+            answer = ask(client or _client(), tools, row["question"], run, on_reply, deadline)
         except Exception as exc:
             log.warning("Question %s failed", question_id, exc_info=not isinstance(exc, AskFailed))
             error = _explain(exc)

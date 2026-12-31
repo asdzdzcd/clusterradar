@@ -61,7 +61,10 @@ export function AskPanel({ clusterId }: { clusterId: string }) {
           ...current,
           questions: current.questions.map((item) => (item.id === latest.id ? latest : item)),
         });
-        if (!isPending(latest)) return;
+        if (!isPending(latest)) {
+          setReloadToken((value) => value + 1); // a question that never started is not counted
+          return;
+        }
       } catch (caught) {
         if (cancelled) return;
         failures += 1;
@@ -97,8 +100,9 @@ export function AskPanel({ clusterId }: { clusterId: string }) {
       setState((current) => current && {
         ...current,
         remaining: Math.max(0, current.remaining - 1),
-        questions: [queued, ...current.questions],
+        questions: [queued, ...current.questions.filter((item) => item.id !== id)],
       });
+      setReloadToken((value) => value + 1); // replaces a reload that started before this question was stored
       setText("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not send the question.");

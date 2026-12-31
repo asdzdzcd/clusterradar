@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg
 
@@ -18,8 +18,14 @@ class DailyLimitReached(Exception):
     pass
 
 
+class Stored(NamedTuple):
+    id: str
+    is_new: bool
+
+
 def used_today(connection: psycopg.Connection, user_sub: str) -> int:
     """Questions in the last 24 hours, without those that failed before they started and so cost nothing."""
+    _fail_stale(connection, user_sub)
     row = connection.execute(
         """select count(*) as n from questions
            where user_sub = %s and created_at > now() - interval '24 hours'
@@ -29,24 +35,38 @@ def used_today(connection: psycopg.Connection, user_sub: str) -> int:
     return row["n"]
 
 
-def create(connection: psycopg.Connection, user_sub: str, cluster_id: str, question: str, daily_limit: int) -> str:
-    """Store a question. Call inside a transaction: the lock makes parallel requests count correctly."""
+def create(connection: psycopg.Connection, user_sub: str, cluster_id: str, question: str, daily_limit: int) -> Stored:
+    """Store a question. Call inside a transaction: the lock makes parallel requests count correctly.
+
+    A question that is already waiting or running is returned instead of stored again, so sending it
+    again before it is answered is billed once.
+    """
     connection.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"questions:{user_sub}",))
-    if used_today(connection, user_sub) >= daily_limit:
+    used = used_today(connection, user_sub)
+    pending = connection.execute(
+        """select id::text as id from questions
+           where user_sub = %s and cluster_id = %s and question = %s and status in ('queued', 'running')""",
+        (user_sub, cluster_id, question),
+    ).fetchone()
+    if pending:
+        return Stored(pending["id"], is_new=False)
+    if used >= daily_limit:
         raise DailyLimitReached
     row = connection.execute(
         "insert into questions (user_sub, cluster_id, question) values (%s, %s, %s) returning id::text",
         (user_sub, cluster_id, question),
     ).fetchone()
-    return row["id"]
+    return Stored(row["id"], is_new=True)
 
 
-def fail(connection: psycopg.Connection, question_id: str, error: str) -> None:
-    connection.execute(
+def fail_unstarted(connection: psycopg.Connection, question_id: str, error: str) -> bool:
+    """Fail a question that is still queued. False if a worker already has it: then its answer is on the way."""
+    updated = connection.execute(
         """update questions set status = 'failed', error = %s, finished_at = now()
-           where id = %s and status in ('queued', 'running')""",
+           where id = %s and status = 'queued'""",
         (error, question_id),
     )
+    return updated.rowcount == 1
 
 
 def _fail_stale(connection: psycopg.Connection, user_sub: str) -> None:
