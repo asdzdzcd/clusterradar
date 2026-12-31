@@ -133,3 +133,38 @@ export interface DashboardData {
 export interface ClusterDetail extends ClusterView {
   transactions: TransactionView[];
 }
+
+// Question shapes (backend/app/questions.py).
+
+export interface QuestionStep {
+  tool: string;
+  input: { query?: string; section?: string; insider_name?: string };
+  results: number;
+  failed: boolean;
+  durationMs: number;
+}
+
+export interface Citation {
+  number: number;
+  title: string;
+  url: string | null;
+  quote: string;
+}
+
+export interface QuestionView {
+  id: string;
+  clusterId: string | null;
+  question: string;
+  status: "queued" | "running" | "answered" | "failed";
+  answer: { text: string; citations: number[] }[] | null;
+  citations: Citation[] | null;
+  error: string | null;
+  steps: QuestionStep[];
+  createdAt: string;
+}
+
+export interface ClusterQuestions {
+  enabled: boolean;
+  remaining: number;
+  questions: QuestionView[];
+}

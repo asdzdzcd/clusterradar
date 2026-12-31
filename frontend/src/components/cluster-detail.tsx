@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { ClusterDetail as ClusterDetailType } from "../lib/types";
+import { AskPanel } from "./ask-panel";
 import {
   Badge,
   formatDate,
@@ -174,6 +175,8 @@ export function ClusterDetail({
                   </div>
                 </div>
               </div>
+
+              <AskPanel key={cluster.id} clusterId={cluster.id} />
 
               <div>
                 <div className="flex items-center gap-2">

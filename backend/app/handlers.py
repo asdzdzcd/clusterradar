@@ -1,7 +1,8 @@
-"""AWS Lambda entry points. One container image, two handlers:
+"""AWS Lambda entry points. One container image, several handlers:
 
 - app.handlers.api_handler     API Gateway HTTP API -> FastAPI (through Mangum)
 - app.handlers.ingest_handler  EventBridge schedule, or an async invoke from POST /api/ingest
+- app.handlers.ask_handler     async invoke from POST /api/questions
 """
 
 from __future__ import annotations
@@ -87,6 +88,12 @@ def ingest_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         run_id=event.get("runId"),
         seconds_left=lambda: context.get_remaining_time_in_millis() / 1000 - SHUTDOWN_SECONDS,
     )
+
+
+def ask_handler(event: dict[str, Any], context: Any) -> dict[str, str]:
+    from .agent import answer_question  # imported here so the other functions start without the Claude SDK
+
+    return {"status": answer_question(event["questionId"])}
 
 
 def migrate_handler(event: dict[str, Any], context: Any) -> dict[str, str]:
