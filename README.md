@@ -34,7 +34,7 @@ To add footnotes to cluster filings stored by an earlier version, run `python -m
 
 ## Filing search
 
-`app/retrieval.py` searches one company's stored text in three ways: by meaning (pgvector), by keywords (PostgreSQL full-text search), or both, merged with reciprocal rank fusion. There is no API route or screen for it yet.
+`app/retrieval.py` searches one company's stored text in three ways: by meaning (pgvector), by keywords (PostgreSQL full-text search), or both, merged with reciprocal rank fusion. The [question agent](#questions-about-a-cluster) uses it.
 
 `python -m evals.retrieval --local` measures it with 30 questions about 10 short, fictional filings. "Different words" means the question avoids the wording of the filing.
 
@@ -53,6 +53,28 @@ To add footnotes to cluster filings stored by an earlier version, run `python -m
 **Search by meaning is the default** because it ranked best. Merging gives keyword matches an equal vote, which hurts when the question shares only common words with the wrong passage. Search switches to hybrid while some passages have no vector yet, and to keywords when no embedding model is available. The result always says which method ran.
 
 **Limits of these numbers:** the filings are fictional, short and written together with the questions, so they compare methods and do not predict results on real filings. They use a free local model (`mxbai-embed-large-v1`), not the Titan model used in AWS. Real filings are longer and use more exact names and codes, where keywords may help more, so measure again before relying on this choice.
+
+## Questions about a cluster
+
+An analyst can ask a question about a cluster, such as "What did the company report shortly before these purchases?", and get a short answer whose sources open on sec.gov. Questions are **off by default**, because each one is billed by the Claude API.
+
+`POST /api/questions` stores the question and returns at once. A separate Lambda answers it, and the browser polls for progress.
+
+1. Claude gets the question with the cluster's facts from the database. It can then use three read-only tools: search the company's filings, read a whole section, and list one insider's stored trades.
+2. The Anthropic SDK's tool runner repeats this until Claude answers. One question is capped at 8 requests to Claude and 4 minutes, after which no new request starts. A request is never repeated automatically, because a lost one may still be billed.
+3. Tool results are `search_result` blocks, so the API itself ties each citation to text the tools returned. Claude does not write the links.
+
+| Risk | What limits it |
+|---|---|
+| Instructions hidden in a filing | The tools cannot write, send or open links. The server fixes the company, so Claude cannot choose another. |
+| Changes to the data | Tools use a read-only database session. |
+| Cost | Each user has a daily limit, a question that is still being answered is not stored twice, repeated events are ignored, and Lambda never retries a question. |
+| Unfinished answers | Refusals, cut-off replies and hitting a cap are shown as failures, never as answers. |
+| Tracing | Every tool call that runs is stored in `question_steps`. Tokens and cost are saved after each reply, for failures too. The cost is left empty when it cannot be known. |
+
+The prompt tells Claude to say when the filings do not hold the answer, not to guess why an insider bought, and never to give trading advice. **Answer quality has not been measured yet.**
+
+To try it locally, set `ASK_ENABLED=true` and `ANTHROPIC_API_KEY` in the backend's environment. The tests use a simulated API and cost nothing.
 
 ## Layout
 
@@ -96,7 +118,7 @@ cd ../frontend
 npm run lint && npm run typecheck && npm run build
 ```
 
-The backend suite covers Form 4 parsing (including amendments, 10b5-1 plans and unsafe XML), the detection rule, Cognito token checks, and the database pipeline from ingestion to alerts. The tests that need a database are skipped when `TEST_DATABASE_URL` is not set.
+The backend suite covers Form 4 parsing (including amendments, 10b5-1 plans and unsafe XML), the detection rule, Cognito token checks, the database pipeline from ingestion to alerts, and the question agent against a simulated Claude API. The tests that need a database are skipped when `TEST_DATABASE_URL` is not set.
 
 ## Limitations
 

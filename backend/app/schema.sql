@@ -200,3 +200,40 @@ create table if not exists chunks (
 );
 create index if not exists chunks_company_idx on chunks (company_id);
 create index if not exists chunks_search_idx on chunks using gin (search);
+
+-- Questions about a cluster, answered by app/agent.py. They outlive their cluster (set null, not
+-- cascade), so that deleting a cluster never gives anyone their daily questions back.
+create table if not exists questions (
+    id uuid primary key default gen_random_uuid(),
+    user_sub text not null,
+    cluster_id uuid references clusters (id) on delete set null,
+    question text not null,
+    status text not null default 'queued' check (status in ('queued', 'running', 'answered', 'failed')),
+    answer jsonb,     -- [{"text": "...", "citations": [1, 2]}]
+    citations jsonb,  -- [{"number": 1, "title": "...", "url": "https://www.sec.gov/...", "quote": "..."}]
+    error text,
+    model text,
+    input_tokens integer not null default 0,
+    output_tokens integer not null default 0,
+    cache_read_tokens integer not null default 0,
+    cache_write_tokens integer not null default 0,
+    cost_usd numeric(10, 6),  -- null when the price is not known
+    latency_ms integer,
+    created_at timestamptz not null default now(),
+    started_at timestamptz,
+    finished_at timestamptz
+);
+create index if not exists questions_user_created_idx on questions (user_sub, created_at desc);
+
+-- One row per tool call, so every answer can be traced.
+create table if not exists question_steps (
+    id bigint generated always as identity primary key,
+    question_id uuid not null references questions (id) on delete cascade,
+    tool text not null,
+    input jsonb not null,
+    results integer not null default 0,
+    error text,
+    duration_ms integer not null,
+    created_at timestamptz not null default now()
+);
+create index if not exists question_steps_question_idx on question_steps (question_id, id);

@@ -7,9 +7,10 @@
 | RDS PostgreSQL 17 (db.t4g.micro, encrypted, private) | All data. The master password is generated and rotated by Secrets Manager. |
 | Lambda `clusterradar-api` + HTTP API | FastAPI through Mangum. Every route except `/api/health` needs a Cognito ID token. |
 | Lambda `clusterradar-ingest` | Runs every 30 minutes (EventBridge Scheduler). Reads the EDGAR daily index and resumes where the last run stopped. Concurrency 1. |
+| Lambda `clusterradar-ask` (optional) | Answers questions about clusters with Claude. Created only when you set `AnthropicSecretArn`. |
 | Lambda `clusterradar-migrate` | Applies `backend/app/schema.sql`. Invoke after each deploy. |
 | Cognito user pool | Analyst sign-in. Admin-created users only, so nobody can sign up on their own. |
-| SNS topic | Cluster alerts by email. It also receives the ingest-errors CloudWatch alarm. |
+| SNS topic | Cluster alerts by email. It also receives the CloudWatch alarms for errors in the ingest and ask functions. |
 
 ## Before you start
 
@@ -51,6 +52,16 @@ After upgrading from a version without filing text, run the migrate function fir
 aws lambda invoke --function-name clusterradar-ingest --cli-binary-format raw-in-base64-out \
   --cli-read-timeout 900 --payload '{"task":"backfill"}' /dev/stdout
 ```
+
+## Questions about clusters (optional)
+
+Each question is billed by the Claude API, so set a monthly spend limit in the Claude Console first. Then:
+
+1. Create an API key in the Console and store it as **plain text** in Secrets Manager. Using the AWS website keeps the key out of your shell history.
+2. Deploy with `AnthropicSecretArn=<the secret's ARN>`. `AskDailyLimit` sets how many questions each user gets in 24 hours (default 20).
+3. Invoke `clusterradar-migrate` to add the tables.
+
+The question and the filing passages it needs are sent to Anthropic. The default model, Claude Opus 5.6, requires 30-day data retention.
 
 ## Frontend (Amplify Hosting)
 

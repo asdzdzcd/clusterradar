@@ -36,8 +36,20 @@ Parameters:
     Type: String
     Default: ""
     Description: Region to call Bedrock in. Empty uses the stack's own region.
+  AnthropicSecretArn:
+    Type: String
+    Default: ""
+    Description: >
+      Secrets Manager secret holding a Claude API key as plain text. Turns on questions about
+      clusters, which are billed per use. Empty leaves them off.
+  AskDailyLimit:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    Description: Questions each user can ask in 24 hours
 
 Conditions:
+  HasAsk: !Not [!Equals [!Ref AnthropicSecretArn, ""]]
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
   HasEmbeddings: !Not [!Equals [!Ref EmbeddingModelId, ""]]
   UseStackRegion: !Equals [!Ref EmbeddingRegion, ""]
@@ -182,6 +194,9 @@ Resources:
       Environment:
         Variables:
           INGEST_FUNCTION_NAME: !Ref IngestFunction
+          ASK_ENABLED: !If [HasAsk, "true", "false"]
+          ASK_FUNCTION_NAME: !If [HasAsk, !Ref AskFunction, ""]
+          ASK_DAILY_LIMIT: !Ref AskDailyLimit
       Events:
         Api:
           Type: HttpApi
@@ -200,6 +215,11 @@ Resources:
               Resource: !Ref AlertTopic
         - LambdaInvokePolicy:
             FunctionName: !Ref IngestFunction
+        - !If
+          - HasAsk
+          - LambdaInvokePolicy:
+              FunctionName: !Ref AskFunction
+          - !Ref AWS::NoValue
     Metadata:
       DockerContext: ../backend
       Dockerfile: Dockerfile
@@ -249,6 +269,44 @@ Resources:
       Dockerfile: Dockerfile
       DockerTag: ingest
 
+  AskFunction:
+    Type: AWS::Serverless::Function
+    Condition: HasAsk
+    Properties:
+      PackageType: Image
+      FunctionName: clusterradar-ask
+      Description: Answers one question about a cluster with Claude; invoked by the API function
+      Timeout: 600
+      ReservedConcurrentExecutions: 2 # limits how fast questions can spend money
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0 # a retry would pay for the same question again
+        MaximumEventAgeInSeconds: 600 # after this the API reports the question as failed
+      ImageConfig:
+        Command: ["app.handlers.ask_handler"]
+      Environment:
+        Variables:
+          ANTHROPIC_SECRET_ARN: !Ref AnthropicSecretArn
+          EMBEDDING_MODEL_ID: !Ref EmbeddingModelId
+          EMBEDDING_REGION: !If [UseStackRegion, !Ref AWS::Region, !Ref EmbeddingRegion]
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !GetAtt Database.MasterUserSecret.SecretArn
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Ref AnthropicSecretArn
+        - !If
+          - HasEmbeddings
+          - Statement:
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub
+                  - "arn:${AWS::Partition}:bedrock:${Region}::foundation-model/${EmbeddingModelId}"
+                  - Region: !If [UseStackRegion, !Ref AWS::Region, !Ref EmbeddingRegion]
+          - !Ref AWS::NoValue
+    Metadata:
+      DockerContext: ../backend
+      Dockerfile: Dockerfile
+      DockerTag: ask
+
   MigrateFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -276,6 +334,24 @@ Resources:
       Dimensions:
         - Name: FunctionName
           Value: !Ref IngestFunction
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 2
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  AskErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAsk
+    Properties:
+      AlarmDescription: The function that answers questions is crashing
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref AskFunction
       Statistic: Sum
       Period: 3600
       EvaluationPeriods: 1

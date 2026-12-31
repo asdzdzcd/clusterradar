@@ -108,6 +108,12 @@ def clean_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         "DB_SECRET_ARN",
         "EMBEDDING_MODEL_ID",
         "EMBEDDING_REGION",
+        "ASK_ENABLED",
+        "ASK_FUNCTION_NAME",
+        "ASK_MODEL",
+        "ASK_EFFORT",
+        "ASK_DAILY_LIMIT",
+        "ANTHROPIC_SECRET_ARN",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL or "postgresql://unused")

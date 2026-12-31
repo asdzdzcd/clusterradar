@@ -27,6 +27,21 @@ class Settings:
     embedding_model_id: str  # empty: store text without vectors
     embedding_region: str
     max_documents_per_run: int
+    ask_enabled: bool  # questions are billed per use, so they are off by default
+    ask_function_name: str  # set in AWS: questions run in their own Lambda
+    ask_model: str
+    ask_effort: str
+    ask_daily_limit: int  # per user, over 24 hours
+    anthropic_secret_arn: str
+
+    def anthropic_api_key(self) -> str:
+        """The key from Secrets Manager. Empty when no secret is configured (local development)."""
+        if not self.anthropic_secret_arn:
+            return ""
+        import boto3
+
+        client = boto3.client("secretsmanager")
+        return client.get_secret_value(SecretId=self.anthropic_secret_arn)["SecretString"].strip()
 
 
 def _database_url_from_secret(secret_arn: str) -> str:
@@ -75,4 +90,10 @@ def get_settings() -> Settings:
         embedding_model_id=os.environ.get("EMBEDDING_MODEL_ID", ""),
         embedding_region=os.environ.get("EMBEDDING_REGION", ""),
         max_documents_per_run=int(os.environ.get("MAX_DOCUMENTS_PER_RUN", "40")),
+        ask_enabled=os.environ.get("ASK_ENABLED", "false").lower() == "true",
+        ask_function_name=os.environ.get("ASK_FUNCTION_NAME", ""),
+        ask_model=os.environ.get("ASK_MODEL", "claude-opus-5-6"),
+        ask_effort=os.environ.get("ASK_EFFORT", "medium"),
+        ask_daily_limit=int(os.environ.get("ASK_DAILY_LIMIT", "20")),
+        anthropic_secret_arn=os.environ.get("ANTHROPIC_SECRET_ARN", ""),
     )

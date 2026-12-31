@@ -9,9 +9,9 @@ from typing import Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from . import alerts, demo
+from . import alerts, demo, questions
 from .auth import require_user
 from .config import get_settings
 from .dashboard import cluster_detail, dashboard, to_json
@@ -51,11 +51,26 @@ class ClusterStatusUpdate(BaseModel):
     status: str = Field(pattern="^(active|dismissed)$")
 
 
-def _valid_uuid(value: str) -> str:
+class QuestionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cluster_id: uuid.UUID = Field(alias="clusterId")
+    question: str = Field(max_length=500)
+
+    @field_validator("question")
+    @classmethod
+    def _clean(cls, value: str) -> str:
+        value = " ".join(value.replace("\x00", " ").split())
+        if len(value) < 3:
+            raise ValueError("Write a question first")
+        return value
+
+
+def _valid_uuid(value: str, what: str = "Cluster") -> str:
     try:
         return str(uuid.UUID(value))
     except ValueError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cluster not found") from exc
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found") from exc
 
 
 @app.get("/api/health")
@@ -139,6 +154,83 @@ def start_ingest(background: BackgroundTasks) -> dict[str, str]:
     else:
         background.add_task(_run_ingest_locally, run_id)
     return {"runId": run_id, "status": "queued"}
+
+
+def _answer_locally(question_id: str) -> None:
+    from .agent import answer_question
+
+    answer_question(question_id)
+
+
+NOT_STARTED = "The question could not be started. Try again."
+
+
+def _start_answer(question_id: str, is_new: bool, background: BackgroundTasks) -> None:
+    """Like a sync: too slow for API Gateway, so another Lambda does it and the browser polls."""
+    function_name = get_settings().ask_function_name
+    if not function_name:
+        background.add_task(_answer_locally, question_id)
+        return
+    import boto3
+
+    try:
+        boto3.client("lambda").invoke(
+            FunctionName=function_name, InvocationType="Event", Payload=json.dumps({"questionId": question_id}).encode()
+        )
+    except Exception as exc:
+        logging.exception("Could not start question %s", question_id)
+        if not is_new:  # its first event may still be waiting in AWS
+            return
+        with connect() as connection:
+            stopped = questions.fail_unstarted(connection, question_id, NOT_STARTED)
+        if stopped:  # otherwise AWS did get the event and only its reply was lost
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, NOT_STARTED) from exc
+
+
+@app.post("/api/questions", status_code=status.HTTP_202_ACCEPTED)
+def ask_question(
+    body: QuestionCreate, background: BackgroundTasks, user: dict[str, Any] = Depends(require_user)
+) -> dict[str, str]:
+    """Queue a question about a cluster. Poll GET /api/questions/{id} for the answer."""
+    settings = get_settings()
+    if not settings.ask_enabled:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Questions are not set up on this server")
+    with connect() as connection:
+        cluster_id = str(body.cluster_id)
+        if connection.execute("select 1 from clusters where id = %s", (cluster_id,)).fetchone() is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Cluster not found")
+        try:
+            question_id, is_new = questions.create(
+                connection, user["sub"], cluster_id, body.question, settings.ask_daily_limit
+            )
+        except questions.DailyLimitReached as exc:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                f"You have used your {settings.ask_daily_limit} questions for the last 24 hours",
+            ) from exc
+    _start_answer(question_id, is_new, background)
+    return {"id": question_id, "status": "queued"}
+
+
+@app.get("/api/questions/{question_id}")
+def get_question(question_id: str, user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    with connect() as connection:
+        question = questions.get(connection, user["sub"], _valid_uuid(question_id, "Question"))
+    if question is None:  # the same answer for someone else's question, so ids reveal nothing
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
+    return question
+
+
+@app.get("/api/clusters/{cluster_id}/questions")
+def get_cluster_questions(cluster_id: str, user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    settings = get_settings()
+    with connect() as connection:
+        used = questions.used_today(connection, user["sub"])
+        return {
+            "enabled": settings.ask_enabled,
+            "remaining": max(0, settings.ask_daily_limit - used),
+            "questions": questions.recent(connection, user["sub"], _valid_uuid(cluster_id)),
+        }
 
 
 @app.post("/api/alerts/test", dependencies=protected)
