@@ -25,6 +25,10 @@ class EdgarError(Exception):
     """A filing or index could not be fetched or understood."""
 
 
+class EdgarUnavailable(EdgarError):
+    """SEC is down, throttling or refusing us. The file itself may be fine, so ask again later."""
+
+
 # --------------------------------------------------------------------------- HTTP
 
 
@@ -64,25 +68,29 @@ class EdgarClient:
                 response = self._client.get(url)
             except httpx.TransportError as exc:
                 if attempt == 3:
-                    raise EdgarError(f"Network error for {url}: {exc}") from exc
+                    raise EdgarUnavailable(f"Network error for {url}: {exc}") from exc
                 time.sleep(2**attempt)
                 continue
+            except httpx.HTTPError as exc:  # corrupt compression or a redirect loop
+                raise EdgarError(f"Unreadable response for {url}: {exc}") from exc
             if response.status_code == 404:
                 return None
             if response.status_code == 403:
                 if "<Code>AccessDenied</Code>" in response.text:
                     return None
-                raise EdgarError(
+                raise EdgarUnavailable(
                     f"SEC refused the request (403) for {url}. Check SEC_USER_AGENT: it must name the app "
                     "and give a real contact email, and requests must stay under 10 a second."
                 )
             if response.status_code in RETRYABLE_STATUS and attempt < 3:
                 time.sleep(2**attempt)
                 continue
+            if response.status_code in RETRYABLE_STATUS:
+                raise EdgarUnavailable(f"SEC returned {response.status_code} for {url}")
             if response.status_code >= 400:
                 raise EdgarError(f"SEC returned {response.status_code} for {url}")
             return response.text
-        raise EdgarError(f"Gave up on {url}")
+        raise EdgarUnavailable(f"Gave up on {url}")
 
 
 # --------------------------------------------------------------------------- daily index
@@ -178,6 +186,8 @@ class ParsedFiling:
     planned_trade: bool
     source_url: str
     transactions: list[ParsedTransaction] = field(default_factory=list)
+    footnotes: tuple[str, ...] = ()  # "F1: text", in filing order
+    remarks: str = ""
 
 
 def _strip_namespaces(element) -> None:
@@ -196,6 +206,16 @@ def _text(node, path: str) -> str:
     value = found.find("value")
     target = value if value is not None else found
     return (target.text or "").strip()
+
+
+def _prose(node) -> str:
+    """All text inside a node, on one line."""
+    return " ".join("".join(node.itertext()).split()) if node is not None else ""
+
+
+def _footnotes(root) -> tuple[str, ...]:
+    notes = ((note.get("id", ""), _prose(note)) for note in root.iterfind("footnotes/footnote"))
+    return tuple(f"{note_id}: {text}" if note_id else text for note_id, text in notes if text)
 
 
 def _decimal(raw: str) -> Decimal | None:
@@ -321,6 +341,8 @@ def parse_ownership_xml(
         planned_trade=_bool(_text(root, "aff10b5One")),
         source_url=source_url,
         transactions=transactions,
+        footnotes=_footnotes(root),
+        remarks=_prose(root.find("remarks")),
     )
 
 

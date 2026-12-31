@@ -220,3 +220,51 @@ def test_settings_are_validated_and_rerun_detection(api, conn):
 def test_unknown_cluster_is_404(api):
     assert api.get("/api/clusters/not-a-uuid").status_code == 404
     assert api.get("/api/clusters/00000000-0000-4000-8000-000000000000").status_code == 404
+
+
+def test_an_sec_outage_does_not_use_up_a_form_4s_attempts(conn, monkeypatch):
+    monkeypatch.setattr(edgar.time, "sleep", lambda seconds: None)
+    accessions = [f"0009999991-26-00000{n}" for n in range(1, 6)]
+    run_day = TODAY - timedelta(days=max(0, TODAY.weekday() - 4))
+    index = index_text([("4", "Acme", "1111111", accession) for accession in accessions])
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(f"form.{run_day:%Y%m%d}.idx"):
+            return httpx.Response(200, text=index)
+        if request.url.path.endswith(".idx"):
+            return httpx.Response(404)
+        asked.append(request.url.path)
+        return httpx.Response(503)
+
+    client = EdgarClient("Test/1.0 (test@example.com)", transport=httpx.MockTransport(handler))
+    result = ingest(conn, client, create_run(conn, "manual"), max_filings=10, backfill_days=2, today=run_day)
+    assert result.status == "failed" and len(set(asked)) == 1
+    assert count(conn, "select count(*) as n from filing_errors") == 0
+    assert conn.execute("select status from index_days where day = %s", (run_day,)).fetchone()["status"] == "partial"
+
+
+def test_an_outage_on_a_later_index_still_detects_stored_clusters(conn, monkeypatch):
+    monkeypatch.setattr(edgar.time, "sleep", lambda seconds: None)
+    run_day = date(2026, 1, 8)  # a Thursday
+    traded = "2026-01-06"
+    owners = {f"000999999{n}-26-00000{n}": f"000000002{n}" for n in range(1, 4)}
+    index = index_text([("4", "Acme", "1111111", accession) for accession in owners])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("form.20260107.idx"):
+            return httpx.Response(200, text=index)
+        if path.endswith("form.20260108.idx"):
+            return httpx.Response(503)
+        for accession, owner in owners.items():
+            if path.endswith(f"{accession}.txt"):
+                rows = transaction_row(day=traded, price="<value>40</value>", shares="1000")
+                return httpx.Response(200, text=submission(form4_xml(owner_cik=owner, period=traded, rows=rows)))
+        return httpx.Response(404)
+
+    client = EdgarClient("Test/1.0 (test@example.com)", transport=httpx.MockTransport(handler))
+    monkeypatch.setattr("app.ingestion.run_detection", lambda c, ids: {"clustersDetected": len(ids)})
+    result = ingest(conn, client, create_run(conn, "manual"), max_filings=10, backfill_days=1, today=run_day)
+    assert (result.status, result.filings_ingested, result.clusters_detected) == ("partial", 3, 1)
+    assert conn.execute("select count(*) as n from index_days where day = %s", (run_day,)).fetchone()["n"] == 0

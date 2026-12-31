@@ -41,6 +41,17 @@ aws cognito-idp admin-create-user --user-pool-id <CognitoUserPoolId> \
 
 If you set `AlertEmail`, SNS sends a confirmation email. Alerts are only delivered after you confirm it.
 
+## Semantic search (optional)
+
+By default filing text is stored for keyword search only. To add vectors, deploy with `EmbeddingModelId=amazon.titan-embed-text-v2:0`. Bedrock bills per token. Mumbai (`ap-south-1`) offers this model; if your region does not, also set `EmbeddingRegion`.
+
+After upgrading from a version without filing text, run the migrate function first, then add footnotes to the cluster filings already stored:
+
+```bash
+aws lambda invoke --function-name clusterradar-ingest --cli-binary-format raw-in-base64-out \
+  --cli-read-timeout 900 --payload '{"task":"backfill"}' /dev/stdout
+```
+
 ## Frontend (Amplify Hosting)
 
 Connect the repository in Amplify Hosting with app root `frontend`, build command `npm ci && npm run build` and output directory `dist`. Set these environment variables from the stack outputs:

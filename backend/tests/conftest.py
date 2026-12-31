@@ -106,6 +106,8 @@ def clean_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         "AWS_REGION",
         "INGEST_FUNCTION_NAME",
         "DB_SECRET_ARN",
+        "EMBEDDING_MODEL_ID",
+        "EMBEDDING_REGION",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL or "postgresql://unused")

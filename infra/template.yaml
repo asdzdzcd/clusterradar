@@ -27,9 +27,20 @@ Parameters:
   DbInstanceClass:
     Type: String
     Default: db.t4g.micro
+  EmbeddingModelId:
+    Type: String
+    Default: ""
+    AllowedValues: ["", amazon.titan-embed-text-v2:0]
+    Description: Bedrock model for semantic search (billed per use). Empty stores filing text without vectors.
+  EmbeddingRegion:
+    Type: String
+    Default: ""
+    Description: Region to call Bedrock in. Empty uses the stack's own region.
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  HasEmbeddings: !Not [!Equals [!Ref EmbeddingModelId, ""]]
+  UseStackRegion: !Equals [!Ref EmbeddingRegion, ""]
 
 Globals:
   Function:
@@ -208,6 +219,9 @@ Resources:
         Variables:
           MAX_FILINGS_PER_RUN: "600"
           BACKFILL_DAYS: "7"
+          MAX_DOCUMENTS_PER_RUN: "40"
+          EMBEDDING_MODEL_ID: !Ref EmbeddingModelId
+          EMBEDDING_REGION: !If [UseStackRegion, !Ref AWS::Region, !Ref EmbeddingRegion]
       Events:
         Schedule:
           Type: ScheduleV2
@@ -221,6 +235,15 @@ Resources:
             SecretArn: !GetAtt Database.MasterUserSecret.SecretArn
         - SNSPublishMessagePolicy:
             TopicName: !GetAtt AlertTopic.TopicName
+        - !If
+          - HasEmbeddings
+          - Statement:
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub
+                  - "arn:${AWS::Partition}:bedrock:${Region}::foundation-model/${EmbeddingModelId}"
+                  - Region: !If [UseStackRegion, !Ref AWS::Region, !Ref EmbeddingRegion]
+          - !Ref AWS::NoValue
     Metadata:
       DockerContext: ../backend
       Dockerfile: Dockerfile

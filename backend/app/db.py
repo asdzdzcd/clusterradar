@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 
 from .config import get_settings
 
+INGEST_LOCK_ID = 4_201_337  # pg advisory lock: only one job talks to EDGAR at a time
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 

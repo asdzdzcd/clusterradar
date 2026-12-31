@@ -22,6 +22,16 @@ EventBridge (30 min) ─► ingest Lambda ─► SEC EDGAR daily index ─► Fo
    - A cluster that no longer meets the rule after a settings change is marked expired.
    - Demo data never reaches SNS.
 
+## Filing text
+
+After each Form 4 run, the same Lambda collects the text around every active cluster, ready for search:
+
+- **What:** footnotes and remarks from purchase Form 4s, plus the company's 8-K (with its press release exhibits), 10-Q and 10-K filings, amendments included, from 180 days before the cluster to 30 days after it.
+- **How:** text is split by SEC item heading into passages of up to 2,000 characters. Each passage links back to its SEC source and gets a PostgreSQL full-text index.
+- **Embeddings:** set `EMBEDDING_MODEL_ID` to add vectors from Amazon Titan on Bedrock, stored with pgvector. Without it, text is stored for keyword search only.
+
+To add footnotes to cluster filings stored by an earlier version, run `python -m app.backfill` once.
+
 ## Layout
 
 | Path | |
@@ -32,7 +42,7 @@ EventBridge (30 min) ─► ingest Lambda ─► SEC EDGAR daily index ─► Fo
 
 ## Run locally
 
-You need PostgreSQL 15 or later, Python 3.12 or later, and Node 20 or later.
+You need PostgreSQL 15 or later with the [pgvector](https://github.com/pgvector/pgvector) extension, Python 3.12 or later, and Node 20 or later.
 
 ```bash
 # backend
